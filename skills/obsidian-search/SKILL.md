@@ -52,30 +52,33 @@ Key functions:
 
 ## Search approach
 
-### Option A — Semantic search via Smart Connections (preferred when embeddings are available)
+### Option A - Seed note, then semantic expansion (preferred)
 
-Run a semantic search using the existing utility:
+`find_similar.py` ranks notes that are similar to a given note. It does not take a free-text query: there is no `--query` option, because a text query would need the embedding model, and the skills venv does not have it. So search in two steps:
+
+1. Find one or two seed notes that are clearly about the topic with keyword search (Option B), and pick the best one.
+2. Expand from the seed with Smart Connections embeddings:
 
 ```bash
-cd /Users/rami/Documents/life-os
-.venv/bin/python ai-agents-config/skills/obsidian-similar-notes/scripts/find_similar.py \
-  --query "TOPIC HERE" \
+cd /Users/rami/Documents/life-os/ai-agents-config/skills
+.venv/bin/python obsidian-similar-notes/scripts/find_similar.py \
+  "My Outputs/Transcriptions/SEED NOTE.md" \
   --mode note \
   --threshold 0.4 \
   --top 10
 ```
 
-If the venv isn't set up, fall back to Option B.
+The note path can be vault-relative, absolute, or relative to the current folder. `--mode block` or `--mode both` also compares sections. If the venv is not set up, use Option B alone.
 
-### Option B — Keyword search with grep (fallback)
+### Option B - Keyword search with grep
 
 ```bash
-grep -r -l --include="*.md" -i "KEYWORD" "/Users/rami/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian" 2>/dev/null | head -20
+grep -r -l --include="*.md" -i "KEYWORD" "/Users/rami/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian" 2>/dev/null
 ```
 
-Then read the top matches.
+Try two or three keywords and synonyms, then read the top matches.
 
-### Option C — Direct folder browsing
+### Option C - Direct folder browsing
 
 If the user specifies a folder (e.g., "check my Essays folder"), use Glob to list files in that subtree, then read the most relevant ones.
 
