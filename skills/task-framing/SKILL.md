@@ -9,7 +9,12 @@ description: Pre-task clarity ritual for Rami. Surfaces real intention, maps wor
 
 Before any significant work session, run this clarity ritual. The point is not to add planning overhead — it's to prevent the slow drain of energy on the wrong work, in the wrong way, for the wrong reasons.
 
-Read `references/rami-context.md` upfront for Rami's pillars, values, areas, and productivity principles. You'll need this to ask good questions and make good suggestions.
+Read two files upfront. You'll need them to ask good questions and make good suggestions:
+
+1. `rami-context.md` at the root of Rami's private life-os repo (on his main Mac: `~/Documents/life-os/rami-context.md`): who he is right now, his current projects and goals, and where he struggles. It is kept up to date, so it wins whenever the two files disagree.
+2. `references/rami-context.md` in this skill: his pillars, values, areas, and productivity principles. Its project list is from May 2026; use the first file for current projects.
+
+If the life-os file is not there (another machine without life-os), use the second file alone and say that the current context was missing.
 
 ## The approach
 

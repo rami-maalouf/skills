@@ -22,6 +22,24 @@ an always-on loop that watches for new call transcripts and turns each one into 
 6. you're alerted two ways: an audible banner (pierces Focus/Do Not Disturb) and a **sticky critical alert that stays on screen until you act** - click "Open debrief" to open the report. (macOS has no scriptable "priority level" beyond this; true Time Sensitive/Critical alerts need Apple entitlements a shell tool can't have. The critical modal alert is the max, and it survives because the launchd plist sets `AbandonProcessGroup`.)
    - **while presenting**, the sticky modal is suppressed and you get only the quiet banner - so nothing pops over a shared screen. `presenting-check.sh` decides this by checking whether one of your meeting apps is **actively using the mic right now** (Zoom, Zen/Google Meet, Slack huddle, Screen Studio, OpenOats) - a far more reliable signal than "screen is shared" (macOS won't expose that) or "app is open" (Zen is always open) or "mic busy" (system/streaming apps hold the mic when you're not on a call). It uses the CoreAudio per-process input API, so an app only counts when it's genuinely in a call. For anything not covered, `touch ~/.openoats-presenting` forces quiet mode (delete when done).
 
+## speaking score over time (wellspoken)
+
+the debrief gives coaching in words. this adds a number you can track: the **Wellspoken Index** (0-1000), split into structure 250, conciseness 200, confidence 150, pronunciation 150, filler rate 150 and pace 100, with Wellspoken's feedback for each.
+
+- **you decide per call.** the "Call debrief ready" alert has a **Score speaking** button. it uploads the **full call audio** (everyone's voice) to Wellspoken's servers, so press it only for calls you are fine sending there. no alert (you were presenting, or you want an older call)? use the Raycast command **Score Call Speaking** (blank = latest call), or `~/.mac-automations/openoats-debrief/wellspoken.py request <call|latest>`.
+- **who is who.** OpenOats keeps your mic (`audio/mic.caf`) and the other side (`audio/sys.caf`) as separate tracks in its session folder for a few days. the script finds the times your mic was loud while the other side was quiet (OpenOats already removes echo from the mic) and sends them to Wellspoken as `micActiveSegments`, the same hint its desktop app sends. if Wellspoken still asks which speaker you are, the script picks the speaker whose speech falls on your mic, only when one speaker covers at least half and twice the next one. otherwise you get a notification to pick your voice in the Wellspoken app, and the job collects the result once you do. calls older than a few days have no separate tracks, so Wellspoken or you pick the voice.
+- **where results go** (local only, in `~/Documents/transcriptions/OpenOats/speaking/`):
+  - `ledger.jsonl`: one row per call with every number Wellspoken returns: the total, the six categories, their sub-scores (logical sequence, transitions, signposting, opening, closing, word choice, word economy, sentence length, hedging, uptalk, assertiveness, pause timing, words per minute), and the raw numbers turned into rates so calls of any length compare (long sentences %, redundant phrases per 100 words, hedges, fillers, "uh" and "um" per minute, clarity, pace, talk ratio, longest monologue). scoring a call again replaces its row
+  - `<call>.md`: every one of those numbers as properties at the top (snake_case, so Obsidian Bases can filter and chart them) and in tables with the change against your last 5 calls (marked better or worse where a direction makes sense), then your filler words and hedge phrases with counts, Wellspoken's feedback, the conversation patterns, and its tighter rewrites of your own sentences
+  - `progress.md`: every call in one markdown table (scores and sub-scores), plus what improved and what slipped: first call vs latest, and the last 5 calls vs the 5 before
+  - `index.html`: the trend page (the total over time, each category over time, a table of every call)
+  - `sessions/<id>.json`: the full raw Wellspoken result, for later analysis
+  - the call's debrief report gets a short "speaking score (wellspoken)" section at the end
+- **how it talks to Wellspoken.** Wellspoken has no public api. `wellspoken.py` uses the private endpoints of its desktop app (v0.7.3: `GET /echo/record-meeting/upload-url`, a `PUT` of the audio, `POST /confirm-upload`, then `GET /sessions/<id>` until `completed`) and the login the app saved: its `.ws-auth-token` file, decrypted with the "Wellspoken Safe Storage" keychain key (Electron safeStorage). the token is never printed or written anywhere. if macos asks whether `security` may use that key, choose **Always Allow**. a Wellspoken update can break this; a `401` means: open the app and sign in again.
+- **the job.** a second launchd agent, `com.rami.wellspoken-score`, wakes when a request lands in its queue (`~/Library/Application Support/openoats-debrief/wellspoken/requests/`) and every 10 min as a fallback. it runs `/bin/zsh wellspoken-agent.sh`, so it has the same Full Disk Access as the debrief. a request only writes a file and kicks the agent: the alert button and Raycast have no Full Disk Access, so they never read your transcripts themselves. a failed call is retried on the next runs, up to 3 times, then moved to `wellspoken/failed/` with one notification. an upload that is still being analyzed is resumed, not uploaded again (`wellspoken/pending/`). log: `~/Library/Logs/OpenOatsDebrief/wellspoken.log`.
+- **other commands**: `wellspoken.py sync` adds finished Wellspoken sessions the ledger lacks (for example calls you recorded in the app itself; it matches them to OpenOats audio by length). `wellspoken.py report` rebuilds the page and `progress.md`. `wellspoken.py rebuild` re-reads every saved raw result (`sessions/<id>.json`) into the ledger and the notes, so a metric added later fills in the whole history. `wellspoken.py segments <call>` shows how much of a call the mic says you spoke, without uploading.
+- **tests**: `/opt/homebrew/bin/python3 ai-agents-config/automation/call-debrief/test_wellspoken.py` (offline: speaker choice, axis range, queue, ledger, page).
+
 ## requirements (macOS Full Disk Access)
 
 A background launchd agent on macOS cannot read file contents under `~/Documents` or touch the iCloud vault without **Full Disk Access**, and cannot even open a script that lives under `~/Documents`. So:
@@ -90,7 +108,12 @@ It prints a CREATED / UPDATED / TASKS ADDED / SKIPPED ledger so you see exactly 
 | `retry-debrief.sh` | re-arms quarantined (3x-failed) debriefs and kickstarts the watcher; wired to the failure notification's click/buttons |
 | `apply-proposals.sh` + `apply-proposals-prompt.md` | applies a report's per-person CRM proposals (additive; `--dry-run`) |
 | `test-watcher.sh` | unit tests for the watcher logic |
-| `install.sh` | copies runtime out of ~/Documents, seeds state, installs the launchd agent |
+| `install.sh` | copies runtime out of ~/Documents, seeds state, installs both launchd agents |
+| `wellspoken.py` | speaking scores: queue, upload, pick your voice, wait, save the ledger, notes and page |
+| `report.py` | the speaking-score trend page (`index.html`) |
+| `speaking_notes.py` | flattens every Wellspoken metric; writes the call notes and `progress.md` |
+| `wellspoken-agent.sh` | launchd entry for `com.rami.wellspoken-score` |
+| `test_wellspoken.py` | offline tests for the speaking-score code |
 
 ## state & logs
 

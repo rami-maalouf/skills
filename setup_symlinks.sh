@@ -35,6 +35,18 @@ safe_link() {
     echo "  [Linked] $target_link -> $source_file"
 }
 
+# print the "../" chain that leads from a folder inside life-os back to its root
+path_to_root() {
+    local rel="${1#"$WORKSPACE_DIR"/}"
+    local up=""
+    local IFS=/
+    local part
+    for part in $rel; do
+        up="../$up"
+    done
+    printf '%s' "$up"
+}
+
 # install one canonical skill into every project-level agent skill surface
 link_collection_skill() {
     local skill_name="$1"
@@ -46,7 +58,9 @@ link_collection_skill() {
         return 1
     fi
 
-    safe_link "$source_dir" "$target_dir/.agents/skills/$skill_name"
+    # relative, so the link works wherever life-os is cloned
+    safe_link "$(path_to_root "$target_dir/.agents/skills")ai-agents-config/skills/$skill_name" \
+        "$target_dir/.agents/skills/$skill_name"
     safe_link "../../.agents/skills/$skill_name" "$target_dir/.agent/skills/$skill_name"
     safe_link "../../.agents/skills/$skill_name" "$target_dir/.claude/skills/$skill_name"
 }
@@ -77,7 +91,8 @@ link_skill_collections() {
         mkdir -p "$target_dir/.claude/skills"
 
         if [ -f "$collection_dir/README.md" ]; then
-            safe_link "$collection_dir/README.md" "$target_dir/README.md"
+            safe_link "$(path_to_root "$target_dir")ai-agents-config/skill-collections/$collection_name/README.md" \
+                "$target_dir/README.md"
         fi
 
         if [ ! -f "$collection_dir/skills.txt" ]; then
@@ -148,12 +163,15 @@ mkdir -p ~/.gemini/antigravity
 # safe_link "$CONFIG_DIR/gemini/commandAllowlist.txt" ~/.gemini/antigravity/commandAllowlist.txt
 
 # global skills: canonical copy in ai-agents-config, exposed to every agent
-# via ~/.agents/skills, with ~/.claude/skills pointing at that
+# via ~/.agents/skills. ~/.claude/skills links straight to the canonical copy:
+# the unblocked cli syncs its skills once a day and deletes every link in
+# ~/.claude/skills that goes through ~/.agents/skills to a symlink there
 echo "Linking global skills..."
-mkdir -p ~/.agents/skills ~/.claude/skills
-for skill_name in mac-spotlight mac-reboot-check t3-fork co-ceo metacognitive-architect thought-partner read-aloud; do
+mkdir -p ~/.agents/skills ~/.claude/skills ~/.codex/skills
+for skill_name in mac-spotlight mac-reboot-check t3-fork co-ceo metacognitive-architect thought-partner read-aloud morning-brief project-wrap-up time-today elevenreader firecrawl-scrape firecrawl-docs; do
     safe_link "$CONFIG_DIR/skills/$skill_name" ~/.agents/skills/"$skill_name"
-    safe_link "../../.agents/skills/$skill_name" ~/.claude/skills/"$skill_name"
+    safe_link "$CONFIG_DIR/skills/$skill_name" ~/.claude/skills/"$skill_name"
+    safe_link ~/.agents/skills/"$skill_name" ~/.codex/skills/"$skill_name"
 done
 
 # expose the footage ingest skill through the configured local harnesses

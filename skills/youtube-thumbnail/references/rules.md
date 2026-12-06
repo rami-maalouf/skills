@@ -49,7 +49,9 @@ each rule has its source. the data studies show correlation, not cause: they tel
 
 ## testing (youtube help, "test & compare")
 
+- choose "Title only", "Thumbnail only" or "Title and thumbnail". with title and thumbnail, each variant is a whole pair, so up to 3 different packages compete. (youtube help, test & compare)
 - up to 3 variants. make them clearly different, not small tweaks.
+- if no variant clearly wins, youtube shows "the first title or combination of title and thumbnail that you uploaded", so upload the default first. (youtube help, test & compare)
 - youtube picks the winner by watch time share, not click-through rate.
 - low-traffic videos often end "performed the same": then ship the clearer, more honest one. (expo playbook)
 

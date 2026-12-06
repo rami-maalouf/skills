@@ -1,6 +1,6 @@
 ---
 name: youtube-thumbnail
-description: Package a YouTube video - find the promise, write title options, pair each title with thumbnail text that does not repeat it, design 3-4 thumbnail concepts, build them as 1280x720 images (AI face from face-variations + an HTML layout for exact text and real logos), and check them the way YouTube shows them. Use for "make a thumbnail", "title for my video", "title and thumbnail", "package this video", or thumbnail A/B test variants.
+description: Package a YouTube video - find the promise, write title options, pair each title with thumbnail text that does not repeat it, design 3-4 thumbnail concepts, build them as 1280x720 images (a real frame from the footage or a face-variations face + an HTML layout for exact text and real logos), and check them the way YouTube shows them. Use for "make a thumbnail", "title for my video", "title and thumbnail", "package this video", or thumbnail A/B test variants.
 ---
 
 # youtube-thumbnail
@@ -11,7 +11,7 @@ read `references/rules.md` (every rule with its source) and `references/house-st
 
 ## where the work lives
 
-- an expo video: `life-os/expo/content/videos/<slug>/`. read `notes.md`, `script.md`, `titles.md`, `thumbnail.md` and the playbook at `expo/content/reference/youtube-tutorial-research/youtube-tutorial-playbook.md`. put the build in `videos/<slug>/thumbnail/`, and write the results back into `titles.md` and `thumbnail.md`.
+- an expo video: the story is in `life-os/expo/content/videos/<slug>/`. read `notes.md`, `script.md`, `titles.md`, `thumbnail.md` and the playbook at `expo/content/reference/youtube-tutorial-research/youtube-tutorial-playbook.md`. put the build in `life-os/design/expo/thumbnails/<slug>/` (expo logos are in `design/expo/brand/`), and write the results back into `titles.md` and `thumbnail.md`.
 - anything else: `life-os/design/thumbnails/<slug>/`, with a `brief.md` that holds the same sections.
 
 ## 1. find the promise
@@ -52,9 +52,26 @@ show the concepts to rami as a short list, and get a pick or a "make all" before
 
 ## 5. make the assets
 
-- **face:** first search the person's real photos with the `face-variations` catalog (`catalog.py find --where expression=... --where hands=...`); a real photo that fits beats a generated one. otherwise generate with the `face-variations` skill and the person's face library (`design/faces/<person>/`), in the look rami names. for a full-bleed photo, ask for a plate with the face on one side and space for the text, and a backdrop in the design colors. save to `<build folder>/faces/`.
+- **face, when the person is on camera in the video:** use a real frame from the cut, from the moment they say the line (section 5b). this beats the library and any generated face.
+- **face, otherwise:** first search the person's real photos with the `face-variations` catalog (`catalog.py find --where expression=... --where hands=...`); a real photo that fits beats a generated one. otherwise generate with the `face-variations` skill and the person's face library (`design/faces/<person>/`), in the look rami names. for a full-bleed photo, ask for a plate with the face on one side and space for the text, and a backdrop in the design colors. save to `<build folder>/faces/`.
 - **logos:** real files from the official source (press kit, brand page, simple icons). run `file` on each download to make sure it is an image and not an html error page. never let the image model draw a logo.
 - **screens and products:** real screenshots or frames from the video, so the thumbnail shows what the video shows.
+
+## 5b. people from the footage (reactions, interviews, vlogs)
+
+the people in the video are the thumbnail. every face is a real frame: never generate or redraw a real person's face. a cutout, a crop or a light grade of a real frame is fine.
+
+1. **ask first.** may each person who is not the creator be on the thumbnail, with their face and name? someone who did not agree stays out. blur anything private in a frame (a viewer's handle on a screenshot).
+2. **sources at full size.** the creator's camera files, not the screen recording. another creator's video: download it (`uvx yt-dlp --js-runtimes node -f <best video-only format> <url>`; `-F` lists them). keep big downloads out of the build folder.
+3. **frames from the moment of the words.** take the line for the thumbnail text from the read-through, then the face from the seconds around it. `scripts/incut.py <project.json> --sample 2.5 --layout fullscreen-camera > kept.json` lists only frames that are still in the cut, and `scripts/frames.py <camera file> board --times-json kept.json --crop ... --words <transcript.json>` makes a board with the play time and the words under each frame. show the board and let the creator pick by number.
+   - a final cut pro timeline of many clips (a vlog): `scripts/fcpxml_cut.py <Info.fcpxml> --transcripts <clip transcripts> --out cut-read.txt` writes the read-through (play time, clip, source range, words), and `--sample 3 --media <clip folder> > kept.json` gives `frames.py <clip folder> board --times-json kept.json` a frame of every clip with its words. scan the whole cut first, then make denser boards of the strong moments.
+   - who says a line: when two people share a shot and the diarizer merges their voices, crop each face (`frames.py --crop`) every 0.25 s around the line and watch whose mouth moves.
+4. **check against the cut.** `scripts/incut.py <project.json> <source times>` for every frame you use. check again after every cut change: the play times move, and a frame next to a removed line can drop out.
+5. **cut out.** `swift scripts/cutout.swift <frame> <out.png>` keeps the person and what is in front of them (a mic). when it keeps a chair too, use `--mode person+zone --zone x0,y0,x1,y1` boxes around the mic. `scripts/soften.py` cleans the edge for a light background.
+6. **place by measure.** `swift scripts/facebox.swift <frame>` gives the face box in pixels; size and place each face from it (write the math in an html comment). the main face is about 45-50% of the frame height.
+7. **a real room.** the background is a part of the frame with no one in it, lightly blurred (about 3 px).
+8. **retouch only when asked, and show the raw frame next to it.** `scripts/relight.py` evens out a warm cast on one side, `scripts/landmarks.swift` + `scripts/beard.py` make a mustache and beard look a little fuller (only pixels from the same frame). the creator may still pick the raw frame.
+9. **text size.** `scripts/measure_fonts.py "TEXT" --width <free px>` shows which font gives the tallest letters in the width you have.
 
 ## 6. build
 
@@ -84,7 +101,7 @@ open each `check-<name>.png` yourself and go through this list. fix and re-rende
 
 ## 8. deliver
 
-show `compare.png`, then each check sheet, with the title for each. recommend 2-3 clearly different variants for youtube's test & compare, and say why. remind rami that the test is judged by watch time.
+show `compare.png`, then each check sheet, with the title for each. recommend 2-3 clearly different variants for youtube's test & compare, and say why. a variant can be a whole title + thumbnail pair (see `references/rules.md`, testing), so each one can carry a different idea. give the upload order: the first one is the default if no variant wins. remind rami that the test is judged by watch time.
 
 for expo videos, write the chosen titles into `titles.md` and the concept, text and file paths into `thumbnail.md`.
 

@@ -17,6 +17,7 @@ CLAUDE_MODEL="${DEBRIEF_MODEL:-claude-opus-5-5}"
 CODEX_MODEL="${DEBRIEF_CODEX_MODEL:-}"           # empty = codex's configured default
 ENGINES=(${=DEBRIEF_ENGINES:-claude codex})      # e.g. DEBRIEF_ENGINES=codex to test the backup alone
 RETRY="${0:A:h}/retry-debrief.sh"
+WELLSPOKEN="${0:A:h}/wellspoken.py"           # speaking score: only on request, from the alert button
 
 # the watcher tells us which attempt this is; run by hand both default to 1,
 # so a manual failure goes straight to the loud, reason-bearing alert.
@@ -122,8 +123,9 @@ MESSAGE="Tap to read the debrief"
 # SUPPRESSED while presenting (screen shared + mic in use) so it never pops over a shared screen - the banner still fired above.
 if [[ $PRESENTING -eq 0 ]]; then
   nohup osascript \
-    -e "set r to button returned of (display alert \"Call debrief ready\" message \"$NAME\" as critical buttons {\"Later\", \"Open debrief\"} default button \"Open debrief\" giving up after 14400)" \
+    -e "set r to button returned of (display alert \"Call debrief ready\" message \"$NAME\n\nScore speaking uploads the full call audio to Wellspoken.\" as critical buttons {\"Later\", \"Score speaking\", \"Open debrief\"} default button \"Open debrief\" giving up after 14400)" \
     -e "if r is \"Open debrief\" then do shell script \"open \" & quoted form of \"$REPORT\"" \
+    -e "if r is \"Score speaking\" then do shell script \"'$WELLSPOKEN' request '$NAME'\"" \
     >/dev/null 2>&1 &
   disown 2>/dev/null || true
 else

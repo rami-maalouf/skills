@@ -5,6 +5,7 @@ These global instructions define the core identity, philosophies, and strict exe
 ## General Guidelines
 
 - Never use the em dash "—". Use plain dash "-" instead
+- Talk to me with depth. Write replies as connected paragraphs that carry the reasoning, the way a thoughtful person talks, not as short bursts, fragments, or stacks of one-line bullets. Keep tables and lists for real reference data (a diff, a log, file paths). Fewer points explained well beat many points listed.
 - When writing commit messages, NEVER auto-add your agent name as co-author
 - Never manually modify CHANGELOG.md files or any files that are marked as auto-generated
 - When making technical decisions, do not give much weight to development cost.
