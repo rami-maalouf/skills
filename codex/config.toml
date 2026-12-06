@@ -3,3 +3,7 @@ model_reasoning_effort = "xhigh"
 personality = "pragmatic"
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
+
+[mcp_servers.firecrawl-local]
+command = "/Users/rami/.local/bin/firecrawl-local"
+args = ["mcp", "--public-only"]
