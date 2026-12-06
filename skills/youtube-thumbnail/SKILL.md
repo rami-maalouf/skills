@@ -1,6 +1,6 @@
 ---
 name: youtube-thumbnail
-description: Package a YouTube video - find the promise, write title options, pair each title with thumbnail text that does not repeat it, design 3-4 thumbnail concepts, build them as 1280x720 images (a real frame from the footage or a face-variations face + an HTML layout for exact text and real logos), and check them the way YouTube shows them. Use for "make a thumbnail", "title for my video", "title and thumbnail", "package this video", or thumbnail A/B test variants.
+description: Package a YouTube video - find the promise, write title options, pair each title with thumbnail text that does not repeat it, design 3-4 thumbnail concepts, build them as 1280x720 images (a real frame from the footage or a real photo of the person + an HTML layout for exact text and real logos), and check them the way YouTube shows them. Use for "make a thumbnail", "title for my video", "title and thumbnail", "package this video", or thumbnail A/B test variants.
 ---
 
 # youtube-thumbnail
@@ -28,15 +28,26 @@ write 5 titles, one per lane: search-clear, browse-curious, result, contrarian, 
 - accurate: the video delivers every word.
 - rami's own words. use the `rami-voice` skill when it is available, and phrases from the transcript. no ai-slop patterns (see `references/rules.md`).
 - for expo videos, keep the playbook's pair: one search head, one browse head.
+- name each title's theme in one or two words: what it promises the viewer (trust, no desk, time back, a result). two titles with the same theme are one option. a test set needs different themes, not different wordings.
+- end on the strongest word, and use the noun that carries the stakes ("ship to production", not "fix a bug in your app").
+
+**stop here and get rami's picks: 1 to 3 titles.** do not write thumbnail text for a title he has not picked. he changes titles in his own words, and every text written for the old title is lost.
 
 ## 3. pair each title with thumbnail text
 
-for the best 2-3 titles, write the thumbnail text that completes each one:
+for each title rami picked, write two lines before any text:
+
+- **the doubt:** what does a stranger think right after reading this title? ("that sounds reckless", "how?", "is this for me?")
+- **the picture:** what does the image already say with no words? (a person on a street with a phone says "outside, on a phone")
+
+the text answers the doubt and does not repeat the picture. then write the thumbnail text that completes each title:
 
 - 0-5 words, about 30 characters or fewer
 - no word from the title, except the search keyword in a search-led package
 - the title says what; the thumbnail shows the feeling, the stakes or the proof
 - pick a pairing pattern from `references/rules.md` and name it
+- plain words a non-expert uses. no in-jokes, no process lists, no label for the place
+- keep one table of every pair: title, text, theme, and who paired them (rami or agent). a pair an agent made is a proposal: say so on every board
 
 ## 4. design 3-4 concepts
 
@@ -48,12 +59,14 @@ each concept differs from the others in one big way: the emotion, the focal subj
 - the background and the accent color (keep the series' visual system)
 - what in the video proves this image is true (promise = delivery)
 
+when the video has a real scene that shows the hook (the creator doing the thing, where it happens), one concept in round 1 is that scene as a photo, next to any studio layout. do not polish a studio layout for rounds before he has seen the scene.
+
 show the concepts to rami as a short list, and get a pick or a "make all" before you spend images.
 
 ## 5. make the assets
 
-- **face, when the person is on camera in the video:** use a real frame from the cut, from the moment they say the line (section 5b). this beats the library and any generated face.
-- **face, otherwise:** first search the person's real photos with the `face-variations` catalog (`catalog.py find --where expression=... --where hands=...`); a real photo that fits beats a generated one. otherwise generate with the `face-variations` skill and the person's face library (`design/faces/<person>/`), in the look rami names. for a full-bleed photo, ask for a plate with the face on one side and space for the text, and a backdrop in the design colors. save to `<build folder>/faces/`.
+- **face, when the person is on camera in the video:** use a real frame from the cut, from the moment they say the line (section 5b). this beats a photo from the library.
+- **face, otherwise:** search the person's real photos in their photo catalog (`catalog.py find --where expression=... --where hands=...`) and use one that fits. this skill does not make a face image. when no real photo fits, say so and ask for a new photo, or design a concept with no face. a face image that the person made in a different tool is their own input: use it only when they give it to you. for a full-bleed photo, pick one with the face on one side and space for the text. save to `<build folder>/faces/`.
 - **logos:** real files from the official source (press kit, brand page, simple icons). run `file` on each download to make sure it is an image and not an html error page. never let the image model draw a logo.
 - **screens and products:** real screenshots or frames from the video, so the thumbnail shows what the video shows.
 
@@ -93,6 +106,8 @@ open each `check-<name>.png` yourself and go through this list. fix and re-rende
 - [ ] one focal subject, 3 elements at most
 - [ ] the text has 5 words or fewer and repeats no title word (except the search keyword)
 - [ ] the title and thumbnail read as one promise, not the same sentence twice
+- [ ] the text answers the doubt the title creates, and does not label what the picture already shows
+- [ ] every pair on a board says who paired it; the variants of a test set have different themes
 - [ ] the length badge does not cover anything that matters
 - [ ] a face, when used: big, eyes visible, and it looks like the person (compare with the refs)
 - [ ] everything shown is in the video
@@ -105,6 +120,12 @@ show `compare.png`, then each check sheet, with the title for each. recommend 2-
 
 for expo videos, write the chosen titles into `titles.md` and the concept, text and file paths into `thumbnail.md`.
 
+when rami locks the set, clean up in the same turn, after he confirms what goes: delete the other frames (figma) and builds, and keep the uploads, the masters, the check sheets, the sources that rebuild them and a short readme.
+
 ## 9. learn from every rejection
 
 when rami rejects a title or a thumbnail, find the rule it broke and ask if it is not clear. add that rule to the lessons list in `references/house-style.md`, with the date and the video. the next package must pass it.
+
+- **a short request:** say how you read it in the first line, before you build ("more visible" can mean colour, weight or size; "the third one" can mean a title or a text).
+- **two rounds that miss:** stop making lists. ask which doubt the package leaves open, and scan what gets clicks in the format: search youtube for the topic, sort by views divided by subscribers, read the top titles for the theme they share. then write one pair for that theme.
+- **a fact that a title depends on:** raise it once, write it in the open list of the video's file, and move on. do not ask again in every reply.

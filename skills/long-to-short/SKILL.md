@@ -17,6 +17,7 @@ the mechanics live in cutroom (https://github.com/rami-maalouf/CutRoom, the `cut
 4. **rank the survivors** on five criteria, 10 points each: hook, standalone, emotion, relatability, payoff (explainers: clarity and usefulness instead of emotion and relatability).
 5. **write headlines from the passage's own words** (rules below).
 6. **review on the cutroom Shorts tab** (`cutroom review <video> --open`, or `--serve` on a phone): pick, maybe, reject, a note per short. then `cutroom export <video> S1 S4` for fcpxml, plus `--screenstudio <project>` for a short as its own screen studio project.
+7. **the text on the finished short.** propose each posted short's headline and calls to action as its `copy` in the cutroom file (cutroom `references/core.md`, "The text on the finished short"; the headline rules below apply). rami edits and approves it on the Shorts tab. after the screen studio export, `cutroom export <video> S6 --text <export.mp4>` writes the job and the OpenMontage `shorts-text` skill renders the 9:16 master.
 
 ## lesson 1: the standalone gate is a gate, not a score
 
