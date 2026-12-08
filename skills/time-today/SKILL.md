@@ -163,7 +163,7 @@ rami asked for exact numbers here, never estimates. so these never come from day
 - **websites** (x, linkedin, instagram, youtube, and slack or beeper in a browser): the platform logger, a launchd job in `planning/time-tracking/automations/platform-logger/` (since 2026-11-12). it writes one line every 5 seconds to `~/Library/Application Support/time-tracking/platforms/<day>.tsv`. a tick counts when idle is 2 minutes or less (30 minutes on youtube)
 - a platform with no source for the day is "not tracked". never fill it in from dayflow
 - the platform list and hosts are `PLATFORMS` in `scripts/platforms.py`. add a platform there when rami asks
-- if the report warns about time in a browser with no readable tab, macos blocked the logger: ask rami to allow `python3` in system settings > privacy & security > automation
+- unreadable browser tabs make website totals partial. Search exposes ordinary tabs through its native current-tab reader and hides private tabs. Zen is recognized for coverage reporting. Check the browser and its tab reader before attributing a gap to macOS Automation permissions
 
 ## other days and questions
 

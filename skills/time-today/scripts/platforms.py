@@ -25,6 +25,8 @@ VIDEO_IDLE_LIMIT = 30 * 60  # watching a video needs no input
 VIDEO_PLATFORMS = {"youtube"}
 
 BROWSERS = {
+    "com.officecommun.search",
+    "app.zen-browser.zen",
     "company.thebrowser.dia",
     "com.brave.Browser",
     "com.google.Chrome",
@@ -110,7 +112,7 @@ def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
     unread = 0.0  # active time in a browser whose tab the logger could not read
     if ticks:
         for _, step, idle, app, host in ticks:
-            if app in BROWSERS and not host and idle <= IDLE_LIMIT:
+            if app in BROWSERS and not host and idle <= VIDEO_IDLE_LIMIT:
                 unread += step
             name = platform_of_host(host) if host else None
             if not name:
@@ -121,7 +123,7 @@ def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
     rows = []
     for name, bundles, _ in PLATFORMS:
         app_s = sum(apps.get(b, 0) for b in bundles) if apps is not None and bundles else None
-        web_s = round(web.get(name, 0)) if ticks is not None else None
+        web_s = round(web.get(name, 0)) if ticks else None
         known = [v for v in (app_s, web_s) if v is not None]
         rows.append(
             {
@@ -130,7 +132,8 @@ def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
                 "web": web_s,
                 "seconds": sum(known) if known else None,
                 # a total is complete only when every source this platform can use was read
-                "complete": (app_s is not None or not bundles) and web_s is not None,
+                "complete": (app_s is not None or not bundles) and web_s is not None and not unread,
+                "partial_web": bool(unread),
             }
         )
     return {
@@ -152,9 +155,13 @@ def _duration(seconds: float) -> str:
 def _cell(row: dict) -> str:
     if row["seconds"] is None:
         return "not tracked"
+    if row.get("partial_web") and not row["seconds"]:
+        return "unknown (incomplete coverage)"
     text = _duration(row["seconds"])
     if row["app"] is not None and row["web"]:
         text += f" (app {_duration(row['app'])}, web {_duration(row['web'])})"
+    if row.get("partial_web"):
+        return text + " recorded (incomplete coverage)"
     if not row["complete"]:
         text += " (app only, websites not tracked)" if row["app"] is not None else ""
     return text
@@ -166,6 +173,8 @@ def notes(p: dict, clock12) -> list[str]:
         out.append("websites: not tracked this day (the logger started on 2026-11-12)")
     else:
         out.append(f"websites: from {clock12(p['web_from'])}, by the platform logger")
+    if p.get("unread"):
+        out.append(f"browser samples without a domain: {_duration(p['unread'])}; website totals have incomplete coverage")
     out.append("mac apps: apple screen time" if p["screen_time"] else "mac apps: screen time has no data for this day")
     return out
 
@@ -180,9 +189,9 @@ def markdown(p: dict, clock12) -> list[str]:
 def card(p: dict, clock12) -> str:
     rows = "".join(
         f"<tr><td>{escape(r['name'])}</td>"
-        f"<td class='num'>{_duration(r['seconds']) if r['seconds'] is not None else '<span class=muted>-</span>'}</td>"
+        f"<td class='num'>{escape(_cell(r))}</td>"
         f"<td class='num hide-narrow'>{_duration(r['app']) if r['app'] is not None else '<span class=muted>-</span>'}</td>"
-        f"<td class='num hide-narrow'>{_duration(r['web']) if r['web'] is not None else '<span class=muted>-</span>'}</td></tr>"
+        f"<td class='num hide-narrow'>{escape(_duration(r['web'])) if r['web'] is not None and (r['web'] or not r.get('partial_web')) else '<span class=muted>-</span>'}</td></tr>"
         for r in p["rows"]
     )
     fine = " ".join(escape(n[0].upper() + n[1:]) + "." for n in notes(p, clock12))
@@ -198,8 +207,8 @@ def card(p: dict, clock12) -> str:
 def compare_lines(pa: dict, pb: dict) -> list[str]:
     lines = ["", "**platforms** (exact)"]
     for ra, rb in zip(pa["rows"], pb["rows"]):
-        a = _duration(ra["seconds"]) if ra["seconds"] is not None else "not tracked"
-        b = _duration(rb["seconds"]) if rb["seconds"] is not None else "not tracked"
+        a = _cell(ra)
+        b = _cell(rb)
         partial = " (websites not tracked on one day)" if ra["complete"] != rb["complete"] else ""
         lines.append(f"- {ra['name']}: {a} -> {b}{partial}")
     return lines
