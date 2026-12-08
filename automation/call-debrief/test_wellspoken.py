@@ -63,6 +63,36 @@ check((Path(os.environ["WELLSPOKEN_STATE_DIR"]) / "requests/2026-11-17_13-04.req
 c = w.resolve_call("2026-11-19-1000-call")
 check(c.audio.name == "2026-11-19_10-00.m4a" and c.title == "A call", "transcript resolves to its audio")
 check(w.call_start(c) == "2026-11-19T10:00:00-05:00", "call date comes from the transcript")
+check(not c.mixed and c.tracks is None, "an old-layout call without a session folder has no separate tracks")
+
+# openoats 2.3+: x_openoats_meeting points at Meetings/<id>/ with a mic and a system track and no
+# combined file. the upload is mixed from both tracks, and rami's voice is found from them.
+import subprocess  # noqa: E402
+w.OPENOATS_MEETINGS = tmp / "Meetings"
+mdir = w.OPENOATS_MEETINGS / "2026-12-08-140441-8b9c"; mdir.mkdir(parents=True)
+(watch / "2026-12-08-1404-meeting.md").write_text('---\ntitle: "Dec 8"\ndate: 2026-12-08T14:04:41-05:00\nx_openoats_meeting: "2026-12-08-140441-8b9c"\n---\nbody\n')
+c2 = w.resolve_call("2026-12-08-1404-meeting")
+check(c2.mixed and c2.tracks == (mdir / "mic.m4a", mdir / "system.m4a") and c2.title == "Dec 8", "meeting transcript resolves to its two tracks")
+try:
+    w.score("2026-12-08-1404-meeting")
+    check(False, "a meeting without tracks must fail")
+except w.ScoreError as e:
+    check("mic.m4a and system.m4a missing" in str(e), "missing tracks are named in the error")
+# rami talks for the first 2 s, the other side for the last 2 s
+for name, cond in (("mic", "lt(t,2)"), ("system", "gt(t,2)")):
+    subprocess.run([w.FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"aevalsrc='if({cond},0.5*sin(2*PI*440*t),0)':d=4:s=16000",
+                    "-c:a", "aac", str(mdir / f"{name}.m4a")], check=True)
+segs = w.mic_segments(*c2.tracks)
+check(len(segs) == 1 and segs[0]["startMs"] < 200 and 1800 <= segs[0]["endMs"] <= 2200, f"mic segments come from the meeting tracks: {segs}")
+w.mix_tracks(c2)
+out = subprocess.run(["/usr/bin/afinfo", str(c2.audio)], capture_output=True, text=True).stdout
+check(c2.audio.parent == w.STATE_DIR / "mix" and "estimated duration: 4.0" in out, "the mix holds the whole call")
+c2.audio.unlink()
+(mdir / "meeting.json").write_text(json.dumps({"duration": 4.0, "endedAt": "2026-12-08T19:50:25Z",
+                                                "meetingFile": str(watch / "2026-12-08-1404-meeting.md")}))
+hit = w.match_audio({"duration": 5.5, "createdAt": "2026-12-08T20:00:00.000Z"})
+check(hit is not None and hit.name == "2026-12-08-1404-meeting", "sync matches a wellspoken session to a meeting by length")
+check(w.match_audio({"duration": 4.0, "createdAt": "2026-12-08T19:00:00.000Z"}) is None, "sync skips meetings that ended after the upload")
 
 # ledger row and the page
 sess = {"_id": "x1", "selectedSpeaker": "A", "duration": 600,
@@ -113,5 +143,16 @@ check("logical sequence" in note and "fillers per minute | 3 | -1.5 better" in n
 prog = sn.progress_md([r1, r2])
 check("improving:" in prog and "wellspoken index: 803 -> 840" in prog and "fillers per minute: 4.5 -> 3" in prog, "progress lists what improved")
 check("[two](c2.md)" in prog and "logical sequence" in prog, "progress links each call and lists sub-scores")
+
+# a timed-out status check does not end the wait: the next check gets the result
+answers = [TimeoutError("The read operation timed out"),
+           {"status": "completed", "wellspokenIndexData": {"totalScore": 700}}]
+def fake_get_session(sid):
+    a = answers.pop(0)
+    if isinstance(a, Exception):
+        raise a
+    return a
+w.get_session, w.POLL_SECONDS = fake_get_session, 0
+check(w.wait_for_result("x", [], c)["wellspokenIndexData"]["totalScore"] == 700, "a timeout while waiting is retried")
 
 print(f"ok: {passed} checks passed")

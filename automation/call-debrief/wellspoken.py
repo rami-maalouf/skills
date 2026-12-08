@@ -38,7 +38,8 @@ from pathlib import Path
 
 HOME = Path.home()
 WATCH_DIR = Path(os.environ.get("OPENOATS_WATCH_DIR", HOME / "Documents/transcriptions/OpenOats"))
-OPENOATS_SESSIONS = HOME / "Library/Application Support/OpenOats/sessions"
+OPENOATS_SESSIONS = HOME / "Library/Application Support/OpenOats/sessions"   # openoats before 2.3
+OPENOATS_MEETINGS = HOME / "Library/Application Support/OpenOats/Meetings"   # openoats 2.3 and later
 SPEAKING_DIR = Path(os.environ.get("WELLSPOKEN_SPEAKING_DIR", WATCH_DIR / "speaking"))
 STATE_DIR = Path(os.environ.get("WELLSPOKEN_STATE_DIR", HOME / "Library/Application Support/openoats-debrief/wellspoken"))
 TOKEN_FILE = HOME / "Library/Application Support/Wellspoken/.ws-auth-token"
@@ -67,9 +68,10 @@ class ScoreError(Exception):
 class Call:
     name: str              # the transcript name (debrief name), or the audio name when there is no transcript
     title: str
-    audio: Path
-    session_dir: Path | None
+    audio: Path            # the file that is uploaded
+    tracks: tuple[Path, Path] | None   # (rami's mic, the other side) when openoats kept them apart
     transcript: Path | None
+    mixed: bool = False    # audio does not exist yet: score() mixes it from the tracks
 
 
 def frontmatter(md: Path) -> dict[str, str]:
@@ -103,12 +105,19 @@ def resolve_call(ref: str) -> Call:
     m4a = WATCH_DIR / f"{stem}.m4a"
     if md.exists():
         fm = frontmatter(md)
+        title = fm.get("title", stem)
+        meeting = fm.get("x_openoats_meeting", "")
+        if meeting:
+            # openoats 2.3+: no combined file next to the transcript, only a mic and a system
+            # track in Meetings/<id>/. score() mixes them into one file for the upload.
+            mdir = OPENOATS_MEETINGS / meeting
+            return Call(stem, title, STATE_DIR / "mix" / f"{stem}.m4a",
+                        (mdir / "mic.m4a", mdir / "system.m4a"), md, mixed=True)
         session = fm.get("x_openoats_session", "")
         if not session:
-            raise ScoreError(f"{md.name} has no x_openoats_session, so its audio cannot be found")
+            raise ScoreError(f"{md.name} has no x_openoats_meeting or x_openoats_session, so its audio cannot be found")
         audio = WATCH_DIR / f"{audio_name_for_session(session)}.m4a"
-        sdir = OPENOATS_SESSIONS / session
-        return Call(stem, fm.get("title", stem), audio, sdir if sdir.exists() else None, md)
+        return Call(stem, title, audio, session_tracks(OPENOATS_SESSIONS / session), md)
     if m4a.exists():
         # find the transcript that points at this audio, so results land next to its debrief
         for cand in WATCH_DIR.glob(f"{stem[:10]}-*.md"):
@@ -116,8 +125,28 @@ def resolve_call(ref: str) -> Call:
             if session and audio_name_for_session(session) == stem:
                 return resolve_call(str(cand))
         sdirs = sorted(OPENOATS_SESSIONS.glob(f"session_{stem}-*"))
-        return Call(stem, stem, m4a, sdirs[0] if sdirs else None, None)
+        return Call(stem, stem, m4a, session_tracks(sdirs[0]) if sdirs else None, None)
     raise ScoreError(f"no transcript or audio called {stem} in {WATCH_DIR}")
+
+
+def session_tracks(sdir: Path) -> tuple[Path, Path] | None:
+    mic, other = sdir / "audio/mic.caf", sdir / "audio/sys.caf"
+    return (mic, other) if mic.exists() and other.exists() else None
+
+
+def mix_tracks(call: Call) -> None:
+    """one file with everyone's voice, like the file openoats wrote before 2.3. the plain sum plus
+    6 db matches the level of those files (mean about -23 db, checked on the 2026-12-08 calls), so
+    new scores compare with old ones. the limiter only catches the rare peaks the sum pushes over."""
+    call.audio.parent.mkdir(parents=True, exist_ok=True)
+    mic, other = call.tracks
+    mix = "amix=inputs=2:duration=longest:normalize=0,volume=6dB,alimiter=limit=0.95:level=0"
+    r = subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(mic), "-i", str(other),
+                        "-filter_complex", mix, "-ac", "1",
+                        "-c:a", "aac", "-b:a", "96k", str(call.audio)], capture_output=True, text=True)
+    if r.returncode != 0:
+        call.audio.unlink(missing_ok=True)
+        raise ScoreError(f"could not mix the mic and system tracks: {r.stderr.strip()[:300]}")
 
 
 # ---------------------------------------------------------------- rami's voice: mic vs system tracks
@@ -148,11 +177,10 @@ def percentile(values: list[float], q: float) -> float:
     return s[min(len(s) - 1, int(q * len(s)))] if s else 0.0
 
 
-def mic_segments(session_dir: Path) -> list[dict[str, int]]:
+def mic_segments(mic_path: Path, sys_path: Path) -> list[dict[str, int]]:
     """times when rami spoke: his mic is loud while the other side (system audio) is quiet or much
     quieter. this drops the echo of other people that his mic picks up from the speakers. the
     result has the same shape the wellspoken desktop app sends: [{startMs, endMs}]."""
-    mic_path, sys_path = session_dir / "audio/mic.caf", session_dir / "audio/sys.caf"
     if not (mic_path.exists() and sys_path.exists()):
         return []
     mic, sysa = track_db(mic_path), track_db(sys_path)
@@ -286,7 +314,14 @@ def wait_for_result(sid: str, segs: list[dict[str, int]], call: Call) -> dict:
     asked_rami = picked = False
     last = ""
     while time.time() < deadline:
-        s = get_session(sid)
+        try:
+            s = get_session(sid)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            # a slow or dropped status check is not a failed call: keep waiting until the deadline
+            # (http errors such as 401 are ScoreErrors and still stop the wait)
+            log(f"status check failed ({e}); trying again")
+            time.sleep(POLL_SECONDS)
+            continue
         status = s.get("status", "")
         if status != last:
             log(f"status: {status}")
@@ -419,10 +454,16 @@ def notify(title: str, subtitle: str, message: str, execute: str | None = None) 
 
 def score(ref: str, dry_run: bool = False) -> dict | None:
     call = resolve_call(ref)
-    if not call.audio.exists():
+    if call.mixed:
+        missing = [t.name for t in call.tracks if not t.exists()]
+        if missing:
+            raise ScoreError(f"no audio for {call.name}: {' and '.join(missing)} missing in {call.tracks[0].parent} "
+                             "(is 'save audio' on in OpenOats?)")
+    elif not call.audio.exists():
         raise ScoreError(f"no audio for {call.name}: {call.audio.name} is missing (is 'save audio' on in OpenOats?)")
-    segs = mic_segments(call.session_dir) if call.session_dir else []
-    log(f"{call.name}: audio {call.audio.name}, {len(segs)} mic segments "
+    segs = mic_segments(*call.tracks) if call.tracks else []
+    log(f"{call.name}: audio {call.audio.name}{' (mixed from the mic and system tracks)' if call.mixed else ''}, "
+        f"{len(segs)} mic segments "
         + ("(separate tracks found)" if segs else "(no separate tracks: wellspoken or rami picks the voice)"))
     if dry_run:
         log(segments_summary(segs))
@@ -433,7 +474,13 @@ def score(ref: str, dry_run: bool = False) -> dict | None:
         sid = json.loads(pending.read_text())["session_id"]
         log(f"resuming wellspoken session {sid}")
     else:
-        sid = upload(call, segs)
+        if call.mixed:
+            mix_tracks(call)
+        try:
+            sid = upload(call, segs)
+        finally:
+            if call.mixed:
+                call.audio.unlink(missing_ok=True)   # the tracks in openoats stay the source
         pending.write_text(json.dumps({"session_id": sid, "segments": segs}))
     s = wait_for_result(sid, segs, call)
     row = save_result(s, call)
@@ -557,6 +604,14 @@ def match_audio(s: dict) -> Call | None:
     """the openoats call whose audio has the same length and was recorded before the upload."""
     dur = s.get("duration") or 0
     created = s.get("createdAt", "")
+    for mj in OPENOATS_MEETINGS.glob("*/meeting.json"):   # openoats 2.3+
+        info = json.loads(mj.read_text())
+        if info.get("endedAt", "")[:19] > created[:19] or abs((info.get("duration") or 0) - dur) > 3:
+            continue
+        try:
+            return resolve_call(Path(info.get("meetingFile", "")).name)
+        except ScoreError:
+            continue   # the transcript was renamed or deleted
     for m4a in WATCH_DIR.glob("*.m4a"):
         if datetime.fromtimestamp(m4a.stat().st_mtime, timezone.utc).isoformat() > created:
             continue
