@@ -32,6 +32,7 @@ from activity import breakdown, dimensions
 import accomplishments
 import compare
 import day_page
+import work_feedback as wf
 import productivity
 import platforms
 
@@ -178,6 +179,8 @@ def print_segments(data: dict) -> None:
         hint = seg.get("live_hint", {})
         path = " / ".join(hint[k] for k in ("area", "project", "activity", "subactivity") if hint.get(k))
         suffix = f" [live hint: {path}]" if path else ""
+        if confirmed := hint.get("confirmed_fields"):
+            suffix += f" [Rami confirmed: {json.dumps(confirmed, ensure_ascii=False)}]"
         print(f"{seg['id']}  {clock(seg['start'])}-{clock(seg['end'])}  {minutes}m  {seg['text']}{suffix}")
 
 
@@ -197,6 +200,20 @@ def cmd_segments(args: argparse.Namespace) -> None:
                 if sid in segments:
                     label = json.loads(raw)
                     segments[sid]["live_hint"] = {k: label[k] for k in ("area", "project", "activity", "subactivity", "ai_assisted") if k in label}
+    answers, rules = wf.daily_patches(args.data_dir, data["segments"])
+    feedback = wf.location(args.data_dir)
+    hints = {}
+    if feedback.is_file():
+        with connect(feedback) as con:
+            ids = [s["id"] for s in data["segments"]]
+            hints = {i: json.loads(raw) for i, raw in con.execute(
+                "select id,label from hints where id between ? and ?", (min(ids), max(ids)))}
+    for row in data["segments"]:
+        hint = row.setdefault("live_hint", {})
+        hint.update(hints.get(row["id"], {}))
+        hint.update(wf.learned(row["text"], rules))
+        if row["id"] in answers:
+            hint.update(answers[row["id"]], confirmed_fields=answers[row["id"]])
     out = day_dir(args.data_dir, day)
     out.mkdir(parents=True, exist_ok=True)
     (out / "segments.json").write_text(json.dumps(data, indent=1, ensure_ascii=False))
@@ -309,6 +326,11 @@ def load_labels(path: Path, segments: list[dict], taxonomy: dict) -> tuple[dict[
             if sid in labels:
                 problems.append(f"segment {sid} has two labels ('{labels[sid]['act']}' and '{label['act']}')")
             labels[sid] = label
+    answers, rules = wf.daily_patches(path.parent.parent.parent, segments)
+    for row in segments:
+        sid = row["id"]
+        if sid in labels:
+            labels[sid] = wf.daily_label(labels[sid], row, answers, rules)
     return labels, problems
 
 

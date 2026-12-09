@@ -1,4 +1,4 @@
-"""version two: quality of observed laptop time, aggregated in clock-aligned blocks."""
+"""version three: quality of observed laptop time, aggregated in clock-aligned blocks."""
 from collections import Counter, deque
 from datetime import datetime
 
@@ -32,14 +32,14 @@ def quality_score(rows, ratings, start, end):
         bucket = buckets.get(block)
         if bucket:
             seconds = bucket["seconds"]
-            components = [(45, bucket["focus"] / seconds), (10, bucket["clean"] / seconds)]
+            components = [(25, bucket["focus"] / seconds), (10, bucket["clean"] / seconds)]
             known = sum(bucket["projects"].values())
             if known >= 300:
                 components.append((15, max(bucket["projects"].values()) / known))
             hour = int(datetime.fromtimestamp(block).replace(minute=0, second=0, microsecond=0).timestamp())
             intent = ratings.get(hour)
             if intent is not None and 0 <= intent <= 10:
-                components.append((30, intent / 10))
+                components.append((50, intent / 10))
                 rated += seconds
             block_points = 100 * sum(w * v for w, v in components) / sum(w for w, _ in components)
             scored += seconds
@@ -52,7 +52,7 @@ def quality_score(rows, ratings, start, end):
         pace = round(sum(s * v for _, s, v in recent) / recent_seconds) if recent_seconds >= 300 else None
         series.append(dict(time=stamp, average=round(points / scored) if scored else None,
                            pace=pace if stamp == block + 600 else None, new_seconds=bucket["seconds"] if bucket else 0))
-    return dict(version=2, score=round(points / scored) if scored else None, series=series,
+    return dict(version=3, score=round(points / scored) if scored else None, series=series,
                 scored_seconds=scored, observed_seconds=observed, rated_seconds=rated)
 
 

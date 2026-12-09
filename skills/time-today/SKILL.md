@@ -36,7 +36,7 @@ a day runs from 4 am to 4 am, like dayflow. at 2 am, "today" is still the day be
 
 the script saves the segments in `planning/time-tracking/data/days/<day>/segments.json` and prints one line per segment: `id  start-end  minutes  what dayflow saw`. lines starting with `== card` are dayflow's own summary of a block: use them as hints for the project, not as labels.
 
-a live hint is the focus display’s earlier classification for that exact observation. reuse it when supported by the description and surrounding work. prefer rami’s confirmed project assignments.
+a live hint is the focus display’s earlier classification for that exact observation. reuse it when supported by the description and surrounding work. prefer rami’s confirmed project assignments. `Rami confirmed` lists only the fields he clarified for that interval. The live display and report also reuse locally learned project cues; new tasks and focus scores still depend on the current observations.
 
 if it says the labels already exist, skip to step 3: the report lists only the new segments that need a label.
 
