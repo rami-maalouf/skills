@@ -77,6 +77,18 @@ def day_window(day: date) -> tuple[int, int]:
     return int(start.timestamp()), int(end.timestamp())
 
 
+def report_window(day: date, data_dir: Path) -> tuple[int, int]:
+    """honor a confirmed workday start for this date and the preceding report."""
+    def start(d: date) -> int:
+        path = day_dir(data_dir, d) / "day-start.json"
+        if not path.exists():
+            return day_window(d)[0]
+        local = time.fromisoformat(json.loads(path.read_text())["start"])
+        return int(datetime.combine(d, local).timestamp())
+
+    return start(day), start(day + timedelta(days=1))
+
+
 def clock(ts: int) -> str:
     return datetime.fromtimestamp(ts).strftime("%H:%M")
 
@@ -100,8 +112,8 @@ def day_dir(data_dir: Path, day: date) -> Path:
 # ---------- segments ----------
 
 
-def load_segments(con: sqlite3.Connection, day: date) -> dict:
-    start, end = day_window(day)
+def load_segments(con: sqlite3.Connection, day: date, window: tuple[int, int] | None = None) -> dict:
+    start, end = window or day_window(day)
     rows = con.execute(
         """
         select id, start_ts, end_ts, observation
@@ -131,14 +143,18 @@ def load_segments(con: sqlite3.Connection, day: date) -> dict:
         cursor = max(cursor, seg_end)
 
     cards = []
+    if (start, end) == day_window(day):
+        card_filter, params = "day = ?", (day.isoformat(),)
+    else:
+        card_filter, params = "start_ts >= ? and start_ts < ?", (start, end)
     for row in con.execute(
-        """
+        f"""
         select start_ts, end_ts, title, category, subcategory, metadata
         from timeline_cards
-        where is_deleted = 0 and day = ?
+        where is_deleted = 0 and {card_filter}
         order by start_ts, id
         """,
-        (day.isoformat(),),
+        params,
     ):
         meta = json.loads(row["metadata"]) if row["metadata"] else {}
         cards.append(
@@ -187,7 +203,7 @@ def print_segments(data: dict) -> None:
 def cmd_segments(args: argparse.Namespace) -> None:
     day = parse_day(args.day)
     with connect(args.db) as con:
-        data = load_segments(con, day)
+        data = load_segments(con, day, report_window(day, args.data_dir))
     if not data["segments"]:
         print(f"no dayflow activity for {day} yet")
         return
@@ -365,7 +381,7 @@ def fetch_intent(day: date, folder: Path) -> str:
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as err:
         return f"intent ratings: could not fetch ({err.__class__.__name__}), using {len(saved['hours'])} saved hours"
 
-    start, end = day_window(day)
+    start, end = report_window(day, folder.parent.parent)
     latest: dict[str, tuple[int, float]] = {}
     for entry in snapshot.get("recentEntries") or []:
         hour_ts = int(entry["hourStartMs"] // 1000)
@@ -580,8 +596,13 @@ def summarize(
         )
 
     parts = []
+    report_date = date.fromisoformat(data["day"])
+
+    def day_part(ts: int) -> str:
+        return "night" if datetime.fromtimestamp(ts).date() > report_date else part_of(ts)
+
     for name, first, last in PARTS:
-        rows = [h for h in hour_rows if part_of(h["start"]) == name]
+        rows = [h for h in hour_rows if day_part(h["start"]) == name]
         seconds = sum(h["seconds"] for h in rows)
         focus = Mean()
         part_acts: dict[str, float] = defaultdict(float)
@@ -591,7 +612,7 @@ def summarize(
             for area, sec in h["areas"].items():
                 areas[area] += sec
         for key, bucket in hours.items():
-            if part_of(key) == name:
+            if day_part(key) == name:
                 for act_key, sec in bucket["acts"].items():
                     part_acts[act_key] += sec
         rated = [h["rating"] for h in rows if h["rating"] is not None]
@@ -601,7 +622,7 @@ def summarize(
             {
                 "name": name,
                 "from_hour": first % 24,
-                "to_hour": last % 24,
+                "to_hour": datetime.fromtimestamp(data["window"][1]).hour if name == "night" else last % 24,
                 "seconds": seconds,
                 "areas": {a: areas[a] for a in area_order if areas.get(a)},
                 "focus": focus.value,
@@ -856,7 +877,7 @@ def build_markdown(s: dict) -> str:
 
 
 def platform_summary(day: date, folder: Path) -> dict:
-    start, end = day_window(day)
+    start, end = report_window(day, folder.parent.parent)
     return platforms.collect(day.isoformat(), folder, start, end, time_module.time())
 
 

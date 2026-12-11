@@ -13,6 +13,7 @@ a platform with no source for the day says "not tracked", never a guess.
 import json
 import os
 import sqlite3
+from datetime import date, datetime, time, timedelta
 from html import escape
 from pathlib import Path
 
@@ -78,17 +79,21 @@ def read_screen_time(start: int, end: int) -> dict | None:
 def screen_time(folder: Path, start: int, end: int, now: float) -> dict | None:
     """apps for the day: read fresh while screen time still has the day, else the saved copy."""
     path = folder / "screentime.json"
+    saved = json.loads(path.read_text()) if path.exists() else None
+    day = date.fromisoformat(folder.name)
+    legacy_window = [int(datetime.combine(d, time(4)).timestamp()) for d in (day, day + timedelta(days=1))]
+    if saved and saved.get("window", legacy_window) != [start, end]:
+        saved = None
     fresh = read_screen_time(start, end)
     if fresh is not None:
         complete = now >= end
-        saved = json.loads(path.read_text()) if path.exists() else None
         # a complete saved day is never replaced by a later, smaller read
         if not (saved and saved.get("complete") and sum(saved["apps"].values()) > sum(fresh.values())):
             folder.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"source": "screen time /app/usage", "complete": complete, "apps": fresh}, indent=1))
+            path.write_text(json.dumps({"source": "screen time /app/usage", "complete": complete, "window": [start, end], "apps": fresh}, indent=1))
             return fresh
-    if path.exists():
-        return json.loads(path.read_text())["apps"]
+    if saved:
+        return saved["apps"]
     return None
 
 
@@ -107,7 +112,13 @@ def logger_ticks(day: str) -> list[tuple[int, float, int, str, str]] | None:
 
 def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
     apps = screen_time(folder, start, end, now)
-    ticks = logger_ticks(day)
+    # the logger keeps its physical files on the original 4 am boundary.
+    file_day = (datetime.fromtimestamp(start) - timedelta(hours=4)).date()
+    last_file = (datetime.fromtimestamp(end - 1) - timedelta(hours=4)).date()
+    ticks = []
+    while file_day <= last_file:
+        ticks.extend(t for t in logger_ticks(file_day.isoformat()) or [] if start <= t[0] < end)
+        file_day += timedelta(days=1)
     web: dict[str, float] = {}
     unread = 0.0  # active time in a browser whose tab the logger could not read
     if ticks:
