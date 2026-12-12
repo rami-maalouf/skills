@@ -1,166 +1,99 @@
 #!/usr/bin/env python3
-"""Find notes similar to a given file using Smart Connections embeddings.
+"""find notes and sections similar to an existing note."""
 
-Supports two modes:
-  note  - compares whole-note vectors
-  block - compares per-heading vectors, surfaces which section matches which note
-  both  - runs both (default)
-"""
+from __future__ import annotations
+
 import argparse
-import os
 import sys
+from pathlib import Path
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from utils.smart_connections import (
-    get_vault_root,
-    load_note_embeddings,
-    load_block_embeddings,
-    normalize,
+    Block,
     cosine_similarity,
+    get_vault_root,
+    load_block_embeddings,
+    load_note_embeddings,
+    normalize,
+    note_vectors,
+    similar_notes,
 )
 
 
-def resolve_note_path(file_arg, vault_root):
-    """Return a vault-relative path from an absolute, cwd-relative, or vault-relative input."""
-    if os.path.isabs(file_arg):
-        try:
-            rel = os.path.relpath(file_arg, vault_root)
-            # relpath can produce '../...' if outside vault
-            if not rel.startswith(".."):
-                return rel
-        except ValueError:
-            pass
-        return file_arg
-    abs_path = os.path.abspath(file_arg)
-    if os.path.exists(abs_path):
-        rel = os.path.relpath(abs_path, vault_root)
-        if not rel.startswith(".."):
-            return rel
-    # assume it's already vault-relative
-    return file_arg
+def resolve_note_path(name: str, root: Path) -> str:
+    path = Path(name).resolve()
+    if path.is_file() and path.is_relative_to(root):
+        return str(path.relative_to(root))
+    return str((root / name).resolve().relative_to(root))
 
 
-def note_level(target_path, embeddings, threshold, top_k):
-    """Return [(score, path)] sorted descending."""
-    if target_path not in embeddings:
-        return None  # not indexed
-
-    target_vec = normalize(embeddings[target_path])
-    scores = [
-        (cosine_similarity(target_vec, normalize(vec)), path)
-        for path, vec in embeddings.items()
-        if path != target_path
-    ]
-    scores = [(s, p) for s, p in scores if s >= threshold]
-    scores.sort(reverse=True)
-    return scores[:top_k]
-
-
-def block_level(target_path, blocks, threshold, top_k):
-    """Return [(score, note_path, src_heading, tgt_heading)] sorted descending.
-
-    Aggregates block-to-block scores: each candidate note gets the score of its
-    best-matching block pair. Uses a slightly lower threshold for block comparisons
-    since block vectors represent smaller, more focused content.
-    """
-    target_blocks = {k: v for k, v in blocks.items() if v["path"] == target_path}
-    if not target_blocks:
-        return None  # no blocks indexed for this note
-
-    # pre-normalize target block vectors
-    target_normed = [
-        (normalize(b["vec"]), k)
-        for k, b in target_blocks.items()
-    ]
-
-    # score every other block against every target block; keep best per note
-    note_best = {}  # note_path -> (score, src_block_key, tgt_block_key)
-    for cand_key, cand_block in blocks.items():
-        cand_path = cand_block["path"]
-        if cand_path == target_path:
+def block_level(target: str, blocks: dict[str, Block], threshold: float) -> dict[str, tuple[float, str, str]]:
+    # keep the strongest pair of sections for each candidate note.
+    sources = {key: normalize(b["vec"]) for key, b in blocks.items() if b["path"] == target}
+    best: dict[str, tuple[float, str, str]] = {}
+    for key, block in blocks.items():
+        path = block["path"]
+        if path == target:
             continue
-        cand_vec = normalize(cand_block["vec"])
-        for src_vec, src_key in target_normed:
-            score = cosine_similarity(src_vec, cand_vec)
-            if score >= threshold:
-                if cand_path not in note_best or score > note_best[cand_path][0]:
-                    note_best[cand_path] = (score, src_key, cand_key)
-
-    results = sorted(note_best.items(), key=lambda x: x[1][0], reverse=True)
-    return [
-        (score, path, src_key, tgt_key)
-        for path, (score, src_key, tgt_key) in results[:top_k]
-    ]
+        vector = normalize(block["vec"])
+        for source, vec in sources.items():
+            score = cosine_similarity(vec, vector)
+            if score >= threshold and (path not in best or score > best[path][0]):
+                best[path] = score, source, key
+    return best
 
 
-def fmt_heading(block_key):
-    """Extract just the heading chain from a block key like 'note.md#H1#H2'."""
-    if "#" not in block_key:
-        return "(full note)"
-    parts = block_key.split("#", 1)[1]
-    return parts[:60] or "(root section)"
+def heading(key: str) -> str:
+    return (key.partition("#")[2][:60] or "(root section)") if "#" in key else "(full note)"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Find notes similar to a given file")
-    parser.add_argument("file", help="Note path (absolute, cwd-relative, or vault-relative)")
-    parser.add_argument("--vault", help="Vault root (auto-detected if omitted)")
-    parser.add_argument(
-        "--mode",
-        choices=["note", "block", "both"],
-        default="both",
-        help="Similarity mode (default: both)",
-    )
-    parser.add_argument(
-        "--threshold",
-        type=float,
-        default=0.45,
-        help="Minimum similarity score, 0-1 (default: 0.45)",
-    )
-    parser.add_argument("--top", type=int, default=10, help="Results to show (default: 10)")
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file", help="absolute, current-directory or vault-relative note path")
+    parser.add_argument("--vault")
+    parser.add_argument("--mode", choices=["note", "block", "both"], default="both")
+    parser.add_argument("--threshold", type=float, default=0.45)
+    parser.add_argument("--top", type=int, default=10)
     args = parser.parse_args()
+    if args.top < 1:
+        parser.error("--top must be positive")
 
-    vault_root = args.vault or get_vault_root()
-    note_path = resolve_note_path(args.file, vault_root)
+    try:
+        vault = args.vault or get_vault_root()
+        target = resolve_note_path(args.file, Path(vault).resolve())
+        if not (Path(vault) / target).is_file():
+            parser.error(f"note not found: {target}")
+        print(f"Vault : {vault}\nNote  : {target}\n")
+        if args.mode in ("note", "both"):
+            print("=== Note-level similarity ===")
+            vectors = note_vectors(vault, load_note_embeddings(vault))
+            if target not in vectors:
+                print(f"  '{target}' is not indexed by Smart Connections yet.")
+            else:
+                matches = similar_notes(target, vectors, args.threshold)[:args.top]
+                if not matches:
+                    print("  No similar notes above threshold.")
+                for score, path in matches:
+                    print(f"  {score:.3f}  {Path(path).stem}\n         {path}")
+            print()
 
-    print(f"Vault : {vault_root}")
-    print(f"Note  : {note_path}")
-    print()
-
-    if args.mode in ("note", "both"):
-        print("=== Note-level similarity ===")
-        embeddings = load_note_embeddings(vault_root)
-        results = note_level(note_path, embeddings, args.threshold, args.top)
-        if results is None:
-            print(f"  '{note_path}' is not indexed by Smart Connections yet.")
-        elif not results:
-            print("  No similar notes above threshold.")
-        else:
-            for score, path in results:
-                name = os.path.splitext(os.path.basename(path))[0]
-                print(f"  {score:.3f}  {name}")
-                print(f"         {path}")
-        print()
-
-    if args.mode in ("block", "both"):
-        # use slightly lower threshold for blocks (more focused content)
-        block_threshold = args.threshold * 0.85
-        print(f"=== Block-level similarity (threshold {block_threshold:.2f}) ===")
-        blocks = load_block_embeddings(vault_root)
-        results = block_level(note_path, blocks, block_threshold, args.top)
-        if results is None:
-            print(f"  No blocks indexed for '{note_path}'.")
-        elif not results:
-            print("  No similar blocks above threshold.")
-        else:
-            for score, path, src_key, tgt_key in results:
-                name = os.path.splitext(os.path.basename(path))[0]
-                src_h = fmt_heading(src_key)
-                tgt_h = fmt_heading(tgt_key)
-                print(f"  {score:.3f}  {name}")
-                print(f"         your section : {src_h}")
-                print(f"         their section: {tgt_h}")
-                print(f"         {path}")
+        if args.mode in ("block", "both"):
+            cutoff = args.threshold * 0.85
+            print(f"=== Block-level similarity (threshold {cutoff:.2f}) ===")
+            blocks = load_block_embeddings(vault)
+            if not any(block["path"] == target for block in blocks.values()):
+                print(f"  No blocks indexed for '{target}'.")
+                return
+            pairs = block_level(target, blocks, cutoff)
+            if not pairs:
+                print("  No similar blocks above threshold.")
+            for path in sorted(pairs, key=lambda p: pairs[p][0], reverse=True)[:args.top]:
+                score, source, match = pairs[path]
+                print(f"  {score:.3f}  {Path(path).stem}")
+                print(f"         your section : {heading(source)}")
+                print(f"         their section: {heading(match)}\n         {path}")
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

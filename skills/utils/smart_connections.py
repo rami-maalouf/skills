@@ -1,233 +1,146 @@
-"""
-shared utilities for reading Smart Connections embeddings from .smart-env/multi/*.ajson files.
+"""read current smart connections rows and any older per-note vectors still on disk."""
 
-Smart Connections stores per-note NDJSON files where each line is:
-  "smart_sources:path": {..., "embeddings": {"model": {"vec": [...]}}}
-  "smart_blocks:path#heading": {..., "embeddings": {"model": {"vec": [...]}}, "lines": [start, end]}
-"""
-import os
+from __future__ import annotations
+
 import json
 import math
+import struct
+import sys
 import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, TypedDict
 
-SMART_ENV_DIR = ".smart-env/multi"
 DEFAULT_MODEL = "TaylorAI/bge-micro-v2"
+ROW = struct.Struct("<384f")
+SF_DATALESS = 0x40000000
+Vector = list[float]
 
 
-def get_vault_root():
-    """Detect vault root by looking for .smart-env directory."""
-    candidates = [
-        os.getcwd(),
-        "/Users/rami/Documents/life-os/Obsidian",
-        "/Users/rami/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian",
-    ]
-    for c in candidates:
-        if os.path.exists(os.path.join(c, ".smart-env")):
-            return c
-    return os.getcwd()
+class Block(TypedDict):
+    path: str
+    vec: Vector
+    lines: list[int] | None
 
 
-def path_to_ajson_name(note_path):
-    """Convert a vault-relative note path to its Smart Connections .ajson filename.
+def get_vault_root() -> str:
+    home = Path.home()
+    for folder in (
+        Path.cwd(),
+        Path.cwd() / "Obsidian",
+        Path(__file__).resolve().parents[3] / "Obsidian",
+        home / "Documents/life-os/Obsidian",
+        home / "Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian",
+    ):
+        if (folder / ".smart-env").is_dir():
+            return str(folder)
+    raise FileNotFoundError("cannot locate Obsidian. check the vault link and Smart Connections")
 
-    Example: 'My Notes/Foo bar.md' -> 'My_Notes_Foo_bar_md.ajson'
-    """
-    return note_path.replace("/", "_").replace(" ", "_").replace(".", "_") + ".ajson"
 
-
-def _parse_ajson_file(filepath):
-    """Parse a Smart Connections .ajson file into a dict of {key: entry}.
-
-    Each line is NDJSON of the form: "key": {...}, or "key": null,
-    """
-    entries = {}
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip().rstrip(",")
-                if not line:
-                    continue
-                try:
-                    obj = json.loads("{" + line + "}")
-                    entries.update(obj)
-                except json.JSONDecodeError:
-                    continue
-    except Exception:
-        pass
+def _entries(path: Path) -> dict[str, Any]:
+    # the last value for a key wins, including a null that removes it.
+    entries: dict[str, Any] = {}
+    with path.open(encoding="utf-8") as source:
+        for number, line in enumerate(source, 1):
+            try:
+                entries.update(json.loads("{" + line.strip().rstrip(",") + "}"))
+            except json.JSONDecodeError:
+                print(f"skipped unreadable index row {path.name}:{number}", file=sys.stderr)
     return entries
 
 
-SF_DATALESS = 0x40000000  # macos flag: file content lives only in icloud
-
-
-def _is_dataless(filepath):
-    """True when icloud has evicted the file and only a placeholder is on disk."""
-    try:
-        return bool(getattr(os.stat(filepath), "st_flags", 0) & SF_DATALESS)
-    except OSError:
-        return False
-
-
-EMBED_DIM = 384  # TaylorAI/bge-micro-v2
-
-
-def _load_matrix_file_embeddings(vault_root):
-    """Load note-level embeddings from the newer Smart Connections layout.
-
-    Newer plugin versions write one ndjson index at
-    .smart-env/smart_sources/smart_sources.ajson and store the vectors as a
-    flat float32 matrix in a sibling file. Each source entry points at its
-    row via embedding.default.<file>.file_i.
-
-    Returns: dict of {vault_relative_path: vector_list}
-    """
-    import struct
-
-    sources_dir = os.path.join(vault_root, ".smart-env", "smart_sources")
-    index_path = os.path.join(sources_dir, "smart_sources.ajson")
-    if not os.path.exists(index_path):
-        return {}
-
-    matrices = {}
-
-    def matrix(name):
-        if name not in matrices:
-            path = os.path.join(sources_dir, name)
-            if not os.path.exists(path):
-                matrices[name] = None
-            else:
-                with open(path, "rb") as f:
-                    matrices[name] = f.read()
-        return matrices[name]
-
-    embeddings = {}
-    row_bytes = EMBED_DIM * 4
-    for key, val in _parse_ajson_file(index_path).items():
-        if not key.startswith("smart_sources:") or not isinstance(val, dict):
+def _legacy(root: Path, prefix: str, model: str) -> Iterator[tuple[str, dict[str, Any], Vector]]:
+    folder = root / ".smart-env"
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Smart Connections data not found at {folder}")
+    for file in (folder / "multi").glob("*.ajson"):
+        # opening each evicted legacy file would trigger a separate icloud download.
+        if getattr(file.stat(), "st_flags", 0) & SF_DATALESS:
             continue
-        slots = (val.get("embedding") or {}).get("default") or {}
+        for key, entry in _entries(file).items():
+            if key.startswith(prefix) and isinstance(entry, dict):
+                vector = (entry.get("embeddings") or {}).get(model, {}).get("vec")
+                if vector:
+                    yield key.removeprefix(prefix), entry, vector
+
+
+def load_note_embeddings(vault_root: str, model: str = DEFAULT_MODEL) -> dict[str, Vector]:
+    root = Path(vault_root)
+    notes = {entry.get("path") or key: vec for key, entry, vec in _legacy(root, "smart_sources:", model)}
+    folder = root / ".smart-env/smart_sources"
+    index = folder / "smart_sources.ajson"
+    if not index.is_file() or model != DEFAULT_MODEL:
+        return notes
+
+    # one binary file can hold thousands of rows. read each file once.
+    matrices: dict[str, bytes] = {}
+    for key, entry in _entries(index).items():
+        if not key.startswith("smart_sources:") or not isinstance(entry, dict):
+            continue
+        slots = (entry.get("embedding") or {}).get("default") or {}
         for slot in slots.values():
-            if not isinstance(slot, dict) or "file_i" not in slot:
+            if not isinstance(slot, dict):
                 continue
-            data = matrix(slot.get("file"))
-            if data is None:
+            name, row = slot.get("file"), slot.get("file_i")
+            if not isinstance(name, str) or Path(name).name != name or not isinstance(row, int) or row < 0:
                 continue
-            start = slot["file_i"] * row_bytes
-            if start + row_bytes > len(data):
-                continue
-            vec = list(struct.unpack_from(f"<{EMBED_DIM}f", data, start))
-            note_path = val.get("path") or key[len("smart_sources:"):]
-            embeddings[note_path] = vec
-            break
-    return embeddings
+            if name not in matrices:
+                path = folder / name
+                matrices[name] = path.read_bytes() if path.is_file() else b""
+            data = matrices[name]
+            if (row + 1) * ROW.size <= len(data):
+                note = entry.get("path") or key.removeprefix("smart_sources:")
+                notes[note] = list(ROW.unpack_from(data, row * ROW.size))
+                break
+    return notes
 
 
-def load_note_embeddings(vault_root, model=DEFAULT_MODEL):
-    """Load note-level embeddings from all .ajson files.
-
-    Reads the legacy per-note files in .smart-env/multi/ and the newer
-    smart_sources matrix layout. Newer data wins when both exist.
-
-    Returns: dict of {vault_relative_path: vector_list}
-    Skips notes with null entries (not yet embedded by SC).
-    """
-    smart_env = os.path.join(vault_root, SMART_ENV_DIR)
-    if not os.path.exists(smart_env):
-        raise FileNotFoundError(f"Smart Connections data not found at {smart_env}")
-
-    embeddings = {}
-    for filename in os.listdir(smart_env):
-        if not filename.endswith(".ajson"):
-            continue
-        filepath = os.path.join(smart_env, filename)
-        # the legacy files stopped updating on 2026-10-02, so icloud evicts
-        # them. reading an evicted file blocks on a download, one file at a
-        # time, which stalls the linker for many minutes. skip them.
-        if _is_dataless(filepath):
-            continue
-        entries = _parse_ajson_file(filepath)
-        for key, val in entries.items():
-            if not key.startswith("smart_sources:"):
-                continue
-            if not val:
-                continue
-            vec = val.get("embeddings", {}).get(model, {}).get("vec")
-            if vec:
-                note_path = val.get("path") or key[len("smart_sources:"):]
-                embeddings[note_path] = vec
-
-    embeddings.update(_load_matrix_file_embeddings(vault_root))
-    return embeddings
-
-
-def load_block_embeddings(vault_root, model=DEFAULT_MODEL):
-    """Load block-level (per-heading) embeddings from all .ajson files.
-
-    Returns: dict of {block_key: {"path": str, "vec": list, "lines": [start, end]}}
-    Block key format: 'note/path.md#Heading#Subheading'
-    """
-    smart_env = os.path.join(vault_root, SMART_ENV_DIR)
-    if not os.path.exists(smart_env):
-        raise FileNotFoundError(f"Smart Connections data not found at {smart_env}")
-
-    blocks = {}
-    for filename in os.listdir(smart_env):
-        if not filename.endswith(".ajson"):
-            continue
-        filepath = os.path.join(smart_env, filename)
-        if _is_dataless(filepath):
-            continue
-        entries = _parse_ajson_file(filepath)
-        for key, val in entries.items():
-            if not key.startswith("smart_blocks:"):
-                continue
-            if not val:
-                continue
-            vec = val.get("embeddings", {}).get(model, {}).get("vec")
-            if not vec:
-                continue
-            block_key = val.get("key") or key[len("smart_blocks:"):]
-            note_path = block_key.split("#")[0] if "#" in block_key else block_key
-            blocks[block_key] = {
-                "path": note_path,
-                "vec": vec,
-                "lines": val.get("lines"),
-            }
-
+def load_block_embeddings(vault_root: str, model: str = DEFAULT_MODEL) -> dict[str, Block]:
+    root = Path(vault_root)
+    blocks: dict[str, Block] = {}
+    for key, entry, vec in _legacy(root, "smart_blocks:", model):
+        section = entry.get("key") or key
+        path = section.partition("#")[0]
+        if (root / path).is_file():
+            blocks[section] = {"path": path, "vec": vec, "lines": entry.get("lines")}
     return blocks
 
 
-def normalize(v):
-    norm = math.sqrt(sum(x * x for x in v))
-    if norm == 0:
-        return v
-    return [x / norm for x in v]
+def normalize(vector: Vector) -> Vector:
+    norm = math.sqrt(sum(x * x for x in vector))
+    return [x / norm for x in vector] if norm else vector
 
 
-def cosine_similarity(v1, v2):
-    """Dot product of two vectors. Assumes both are already normalized."""
-    return sum(a * b for a, b in zip(v1, v2))
+def cosine_similarity(left: Vector, right: Vector) -> float:
+    """dot product of unit vectors from the same model."""
+    if len(left) != len(right):
+        raise ValueError("incompatible embedding dimensions")
+    return sum(a * b for a, b in zip(left, right, strict=True))
 
 
-def wait_for_sc_indexing(vault_root, note_paths, timeout=90):
-    """Poll .smart-env/multi/ until all note_paths have .ajson files with embeddings.
+def note_vectors(vault_root: str, embeddings: dict[str, Vector]) -> dict[str, Vector]:
+    root = Path(vault_root)
+    return {path: normalize(vec) for path, vec in embeddings.items() if (root / path).is_file()}
 
-    note_paths: list of vault-relative paths (e.g. ['unprocessed/Foo.md'])
-    Returns True if all indexed within timeout, False otherwise.
-    """
-    smart_env = os.path.join(vault_root, SMART_ENV_DIR)
-    start = time.time()
 
-    print(f"Waiting for Smart Connections to index {len(note_paths)} file(s)...")
-    while time.time() - start < timeout:
-        indexed = load_note_embeddings(vault_root)
-        missing = [p for p in note_paths if p not in indexed]
+def similar_notes(target: str, vectors: dict[str, Vector], threshold: float) -> list[tuple[float, str]]:
+    source = vectors[target]
+    scores = []
+    for path, vector in vectors.items():
+        if path != target:
+            score = cosine_similarity(source, vector)
+            if score >= threshold:
+                scores.append((score, path))
+    return sorted(scores, reverse=True)
+
+
+def wait_for_sc_indexing(vault_root: str, note_paths: list[str], timeout: int = 90) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        missing = set(note_paths).difference(load_note_embeddings(vault_root))
         if not missing:
-            print("All files indexed by Smart Connections.")
             return True
-        remaining = int(timeout - (time.time() - start))
-        print(f"  {len(missing)} file(s) still pending... ({remaining}s left)")
-        time.sleep(6)
-
-    print(f"Warning: indexing timed out. Proceeding with available embeddings.")
+        print(f"Waiting for Smart Connections to index {len(missing)} note(s)...", flush=True)
+        time.sleep(max(0, min(6, deadline - time.monotonic())))
+    print("Indexing timed out. Proceeding with available embeddings.")
     return False
