@@ -2,18 +2,18 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Any
 
-
-REPO_ROOT = Path("/Users/rami/Documents/code/react-native/audora")
-ANALYZE_SCRIPT = REPO_ROOT / "skills" / "communication-analysis" / "scripts" / "analyze_file.py"
-ORCHESTRATE_SCRIPT = REPO_ROOT / "skills" / "communication-orchestrator" / "scripts" / "orchestrate.py"
+SKILLS = Path(__file__).resolve().parents[1]
+ANALYZE_SCRIPT = SKILLS / "communication-analysis" / "scripts" / "analyze_file.py"
+ORCHESTRATE_SCRIPT = SKILLS / "communication-orchestrator" / "scripts" / "orchestrate.py"
 
 
 TRANSCRIPT_FIXTURE = textwrap.dedent(
@@ -71,15 +71,11 @@ TRANSCRIBED_SYSTEM_FIXTURE = textwrap.dedent(
 
 class CommunicationSkillTests(unittest.TestCase):
     def _workspace(self, name: str) -> Path:
-        workspace_root = REPO_ROOT / "skills" / "tests" / "__workspace__"
-        workspace_root.mkdir(exist_ok=True)
-        target = workspace_root / name
-        if target.exists():
-            shutil.rmtree(target)
-        target.mkdir(parents=True)
-        return target
+        workspace = tempfile.TemporaryDirectory(prefix=name)
+        self.addCleanup(workspace.cleanup)
+        return Path(workspace.name)
 
-    def _run(self, script: Path, target: Path) -> dict:
+    def _run(self, script: Path, target: Path) -> dict[str, Any]:
         env = dict(os.environ)
         env["COMMUNICATION_SKILL_ENABLE_LLM"] = "0"
         result = subprocess.run(
@@ -89,7 +85,8 @@ class CommunicationSkillTests(unittest.TestCase):
             text=True,
             env=env,
         )
-        return json.loads(result.stdout)
+        payload: dict[str, Any] = json.loads(result.stdout)
+        return payload
 
     def test_single_file_analysis_writes_markdown_and_json(self) -> None:
         workspace = self._workspace("single-file")
@@ -178,7 +175,7 @@ class CommunicationSkillTests(unittest.TestCase):
         self.assertFalse(any("do constraint" in rewrite for rewrite in rewrites))
 
     def test_artifact_detection_avoids_false_fillers_and_hyphen_fragments(self) -> None:
-        scripts_root = REPO_ROOT / "skills" / "communication-analysis" / "scripts"
+        scripts_root = ANALYZE_SCRIPT.parent
         sys.path.insert(0, str(scripts_root))
         try:
             from communication_runtime.markdown_source import _find_artifacts
@@ -209,7 +206,7 @@ class CommunicationSkillTests(unittest.TestCase):
         self.assertIn("sentence_upgrades", report)
 
     def test_llm_path_does_not_break_output_contract(self) -> None:
-        scripts_root = REPO_ROOT / "skills" / "communication-analysis" / "scripts"
+        scripts_root = ANALYZE_SCRIPT.parent
         sys.path.insert(0, str(scripts_root))
         try:
             import communication_runtime.engine as engine_module
@@ -219,7 +216,6 @@ class CommunicationSkillTests(unittest.TestCase):
             source_path.write_text(TRANSCRIPT_FIXTURE, encoding="utf-8")
 
             llm_config = {"enabled": True, "model": "mock", "reasoningEffort": "low"}
-            # Patch at the engine module level — engine imports these names directly
             with (
                 unittest.mock.patch.object(engine_module, "resolve_llm_config", return_value=llm_config),
                 unittest.mock.patch.object(
