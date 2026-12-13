@@ -7,3 +7,6 @@ sandbox_mode = "workspace-write"
 [mcp_servers.firecrawl-local]
 command = "/Users/rami/.local/bin/firecrawl-local"
 args = ["mcp", "--public-only"]
+
+[mcp_servers.cloudflare]
+url = "https://mcp.cloudflare.com/mcp"
