@@ -113,6 +113,10 @@ Don't fill architectural gaps with generic patterns - go back and forth until th
 - **ALWAYS use `uv`** for everything: `uv run`, `uv pip`, `uv venv`.
 - Use `hf` cli instead of `huggingface-cli` (deprecated).
 
+### Cloudflare
+
+- When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
+
 ### Bash Execution Limits
 
 - Avoid commands that cause output buffering issues.
