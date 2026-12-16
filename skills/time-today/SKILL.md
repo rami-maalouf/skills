@@ -89,7 +89,7 @@ if it prints `problem:` or `segments have no label`, fix or add the labels it na
 - prints the report and saves `report.md`, `summary.json` and `day.html` in `data/days/<day>/`
 - with a `calendar.json`, adds the plan and meetings above the timeline, and focus during and after each meeting
 - lists every stretch of distraction of 10 minutes or more under "were these breaks?"
-- adds **platforms**: the exact time on x, linkedin, instagram, youtube, slack and beeper (see "platforms" below), and saves the day's screen time as `screentime.json`
+- adds **platforms**: recorded time on x, linkedin, instagram, youtube, slack and beeper, plus browser coverage (see "platforms" below), and saves the day's screen time as `screentime.json`
 - with `--open`, opens `day.html` in the browser. when the session has an html preview or render tool, show `day.html` there too
 
 When Rami adds time from his own recollection, save it in the day folder as `reported.json`. Each entry has an ISO `start` and `end` with timezone, a `title`, an `area`, the known `project`, `activity`, optional `subactivity` and descriptive `tags`. Use one entry per interval, with multiple tags for overlapping purposes. Run the report again. It shows these approximate intervals alongside screen activity and counts overlapping work once.
@@ -151,7 +151,7 @@ both days must be labeled. it writes `data/compare/<a>_<b>.html` and `.md`:
 
 reply with the takeaway first (its title, why and action, word for word), then the scorecard line `better on x of 6`, then the page path. no other advice.
 
-## platforms: exact time per platform
+## platforms: recorded time per platform
 
 ```bash
 $S platforms --day 2026-11-12   # no labels needed
@@ -163,7 +163,7 @@ rami asked for exact numbers here, never estimates. so these never come from day
 - **websites** (x, linkedin, instagram, youtube, and slack or beeper in a browser): the platform logger, a launchd job in `planning/time-tracking/automations/platform-logger/` (since 2026-11-12). it writes one line every 5 seconds to `~/Library/Application Support/time-tracking/platforms/<day>.tsv`. a tick counts when idle is 2 minutes or less (30 minutes on youtube)
 - a platform with no source for the day is "not tracked". never fill it in from dayflow
 - the platform list and hosts are `PLATFORMS` in `scripts/platforms.py`. add a platform there when rami asks
-- unreadable browser tabs make website totals partial. Search exposes ordinary tabs through its native current-tab reader and hides private tabs. Zen is recognized for coverage reporting. Check the browser and its tab reader before attributing a gap to macOS Automation permissions
+- quote the identified share of sampled browser time when coverage is incomplete. Give platform values as recorded amounts, and distinguish native app time from website time. A missing domain in an old five-column log has no known cause. Unreadable browser tabs make website totals partial. Search exposes ordinary tabs through its native current-tab reader and hides private tabs. Zen is recognized for coverage reporting. Check the browser and its tab reader before attributing a gap to macOS Automation permissions
 
 ## other days and questions
 

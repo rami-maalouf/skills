@@ -1,4 +1,4 @@
-"""exact time per platform (x, linkedin, instagram, youtube, slack, beeper). no estimates.
+"""recorded time per platform (x, linkedin, instagram, youtube, slack, beeper).
 
 two sources, one per kind of use:
 - mac apps (slack, beeper): apple screen time, the /app/usage stream in knowledgeC.db. the app that runs
@@ -97,16 +97,20 @@ def screen_time(folder: Path, start: int, end: int, now: float) -> dict | None:
     return None
 
 
-def logger_ticks(day: str) -> list[tuple[int, float, int, str, str]] | None:
+def logger_ticks(day: str) -> list[tuple[int, float, int, str, str, str]] | None:
     path = LOG_DIR / f"{day}.tsv"
     if not path.exists():
         return None
     ticks = []
     for line in path.read_text().splitlines():
         parts = line.split("\t")
-        if len(parts) == 5:
-            t, step, idle, app, host = parts
-            ticks.append((int(t), float(step), int(idle), app, host))
+        if len(parts) in (5, 6):
+            t, step, idle, app, host = parts[:5]
+            status = parts[5] if len(parts) == 6 else "legacy_blank"
+            try:
+                ticks.append((int(t), float(step), int(idle), app, host, status))
+            except ValueError:
+                continue
     return ticks
 
 
@@ -121,13 +125,17 @@ def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
         file_day += timedelta(days=1)
     web: dict[str, float] = {}
     unread = 0.0  # active time in a browser whose tab the logger could not read
-    if ticks:
-        for _, step, idle, app, host in ticks:
-            if app in BROWSERS and not host and idle <= VIDEO_IDLE_LIMIT:
+    browser_seconds = 0.0
+    gaps = {}
+    for _, step, idle, app, host, status in ticks:
+        if app in BROWSERS and idle <= VIDEO_IDLE_LIMIT:
+            browser_seconds += step
+            if not host and status != "internal_page":
                 unread += step
-            name = platform_of_host(host) if host else None
-            if not name:
-                continue
+                key = (app, status)
+                gaps[key] = gaps.get(key, 0) + step
+        name = platform_of_host(host) if host else None
+        if name:
             limit = VIDEO_IDLE_LIMIT if name in VIDEO_PLATFORMS else IDLE_LIMIT
             if idle <= limit:
                 web[name] = web.get(name, 0) + step
@@ -151,6 +159,9 @@ def collect(day: str, folder: Path, start: int, end: int, now: float) -> dict:
         "rows": rows,
         "web_from": ticks[0][0] if ticks else None,
         "unread": round(unread),
+        "browser_seconds": round(browser_seconds),
+        "gaps": [{"app": app, "status": status, "seconds": round(seconds)}
+                 for (app, status), seconds in sorted(gaps.items(), key=lambda item: -item[1])],
         "screen_time": apps is not None,
     }
 
@@ -167,14 +178,16 @@ def _cell(row: dict) -> str:
     if row["seconds"] is None:
         return "not tracked"
     if row.get("partial_web") and not row["seconds"]:
-        return "unknown (incomplete coverage)"
+        return "none recorded (website coverage incomplete)"
     text = _duration(row["seconds"])
     if row["app"] is not None and row["web"]:
         text += f" (app {_duration(row['app'])}, web {_duration(row['web'])})"
     if row.get("partial_web"):
-        return text + " recorded (incomplete coverage)"
+        if row["app"] is not None and not row["web"]:
+            return text + " in the Mac app (website coverage incomplete)"
+        return text + " recorded (website coverage incomplete)"
     if not row["complete"]:
-        text += " (app only, websites not tracked)" if row["app"] is not None else ""
+        text += " (app only, websites not tracked)" if row["app"] is not None else " (website only, app unavailable)"
     return text
 
 
@@ -184,14 +197,30 @@ def notes(p: dict, clock12) -> list[str]:
         out.append("websites: not tracked this day (the logger started on 2026-11-12)")
     else:
         out.append(f"websites: from {clock12(p['web_from'])}, by the platform logger")
+    total = p.get("browser_seconds", 0)
+    if total:
+        covered = total - p["unread"]
+        out.append(f"identified {_duration(covered)} of {_duration(total)} sampled browser time "
+                   f"({covered / total:.1%}, includes known browser-internal pages)")
+    names = {"com.officecommun.search": "Search", "app.zen-browser.zen": "Zen",
+             "company.thebrowser.dia": "Dia", "com.google.Chrome": "Chrome",
+             "com.brave.Browser": "Brave", "company.thebrowser.Browser": "Arc", "com.apple.Safari": "Safari"}
+    reasons = {"legacy_blank": "no reason recorded", "hidden_tab": "tab hidden by browser",
+               "app_changed": "app switched during sample", "no_window": "no browser window",
+               "unsupported": "no supported tab reader", "no_address": "no readable web address",
+               "permission_denied": "automation permission denied", "read_error": "reader failed",
+               "timeout": "reader timed out"}
     if p.get("unread"):
-        out.append(f"browser samples without a domain: {_duration(p['unread'])}; website totals have incomplete coverage")
+        out.append(f"unattributed browser time: {_duration(p['unread'])}. Website totals cover identified samples only")
+        for gap in p.get("gaps", []):
+            out.append(f"{names.get(gap['app'], gap['app'])}: {_duration(gap['seconds'])} "
+                       f"({reasons.get(gap['status'], 'unidentified tab')})")
     out.append("mac apps: apple screen time" if p["screen_time"] else "mac apps: screen time has no data for this day")
     return out
 
 
 def markdown(p: dict, clock12) -> list[str]:
-    lines = ["", "**platforms** (exact: screen time for the apps, the platform logger for websites)"]
+    lines = ["", "**platforms** (Mac apps from Screen Time, websites sampled every 5 seconds)"]
     lines += [f"- {r['name']}: {_cell(r)}" for r in p["rows"]]
     lines += [f"_{n}_" for n in notes(p, clock12)]
     return lines
@@ -208,7 +237,7 @@ def card(p: dict, clock12) -> str:
     fine = " ".join(escape(n[0].upper() + n[1:]) + "." for n in notes(p, clock12))
     return f"""
 <section class="card">
-  <header><h2>Platforms</h2><span class="muted">exact time</span></header>
+  <header><h2>Platforms</h2><span class="muted">recorded time</span></header>
   <table><thead><tr><th>platform</th><th class="num">total</th><th class="num hide-narrow">mac app</th><th class="num hide-narrow">website</th></tr></thead>
   <tbody>{rows}</tbody></table>
   <p class="fine">{fine} A dash means no source for that day.</p>
@@ -216,27 +245,27 @@ def card(p: dict, clock12) -> str:
 
 
 def compare_lines(pa: dict, pb: dict) -> list[str]:
-    lines = ["", "**platforms** (exact)"]
+    lines = ["", "**platforms** (recorded time)"]
     for ra, rb in zip(pa["rows"], pb["rows"]):
         a = _cell(ra)
         b = _cell(rb)
-        partial = " (websites not tracked on one day)" if ra["complete"] != rb["complete"] else ""
+        partial = " (coverage differs between days)" if ra["complete"] != rb["complete"] else ""
         lines.append(f"- {ra['name']}: {a} -> {b}{partial}")
     return lines
 
 
 def compare_card(pa: dict, pb: dict, an: str, bn: str) -> str:
     def fmt(r: dict) -> str:
-        return _duration(r["seconds"]) if r["seconds"] is not None else "<span class='muted'>-</span>"
+        return escape(_cell(r))
 
     rows = "".join(
         f"<tr><td>{escape(ra['name'])}</td><td class='num'>{fmt(ra)}</td><td class='num'>{fmt(rb)}</td>"
-        f"<td class='muted hide-narrow'>{'' if ra['complete'] == rb['complete'] else 'websites not tracked on one day'}</td></tr>"
+        f"<td class='muted hide-narrow'>{'' if ra['complete'] == rb['complete'] else 'coverage differs between days'}</td></tr>"
         for ra, rb in zip(pa["rows"], pb["rows"])
     )
     return f"""
 <section class="card">
-  <header><h2>Platforms</h2><span class="muted">exact time</span></header>
+  <header><h2>Platforms</h2><span class="muted">recorded time</span></header>
   <div class="tscroll"><table><thead><tr><th>platform</th><th class="num">{escape(an)}</th><th class="num">{escape(bn)}</th><th class="hide-narrow"></th></tr></thead>
   <tbody>{rows}</tbody></table></div>
   <p class="fine">Mac apps from apple screen time. Websites from the platform logger (since 2026-11-12). A dash means no source for that day.</p>
