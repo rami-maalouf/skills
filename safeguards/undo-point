@@ -1,0 +1,255 @@
+#!/bin/bash
+# undo-point: keep a recent apfs snapshot of the internal disk, so a bad move
+# or delete can be undone. a snapshot holds every file as it was at that moment.
+#
+#   undo-point ensure [seconds]   make sure a snapshot at most [seconds] old exists (default 600)
+#   undo-point list               list snapshots, newest last
+#   undo-point versions <path>    show <path> as it is in each snapshot
+#   undo-point restore <path> [snapshot]
+#                                 copy <path> out of a snapshot to <path>.restored-<time>.
+#                                 it never replaces a file. default: newest snapshot that has it
+#   undo-point tick               for launchd: make a snapshot, remove those older than 24 hours
+#   undo-point hook               for agent harnesses: read a pre-tool hook event on stdin
+#
+# limits: covers the internal disk only (not external disks, not files that
+# exist only in the cloud). macos can remove snapshots when the disk is full.
+
+set -u
+
+TMUTIL="${UNDO_POINT_TMUTIL:-/usr/bin/tmutil}"
+JQ=/usr/bin/jq
+DATA_VOLUME=/System/Volumes/Data
+LOG="${UNDO_POINT_LOG:-$HOME/Library/Logs/undo-point.log}"
+MOUNT_ROOT="${TMPDIR:-/tmp}/undo-point-mounts"
+KEEP_SECONDS=$((24 * 3600))
+
+# a snapshot this fresh must exist before a command that looks destructive
+FRESH_SECONDS=60
+# a snapshot this fresh must exist before any other command
+RECENT_SECONDS=600
+
+NAME_PATTERN='^com\.apple\.TimeMachine\.[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.local$'
+
+log() {
+    printf '%s %s\n' "$(/bin/date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null
+}
+
+# snapshot names, oldest first
+snapshots() {
+    "$TMUTIL" listlocalsnapshots / 2>/dev/null | /usr/bin/grep -E "$NAME_PATTERN" | /usr/bin/sort
+}
+
+newest() {
+    local name last=""
+    while IFS= read -r name; do last="$name"; done < <(snapshots)
+    [ -n "$last" ] && printf '%s\n' "$last"
+}
+
+# the time in a snapshot name is local time
+stamp_of() {
+    local stamp="${1#com.apple.TimeMachine.}"
+    printf '%s\n' "${stamp%.local}"
+}
+
+age_of() {
+    local then
+    then="$(/bin/date -j -f '%Y-%m-%d-%H%M%S' "$(stamp_of "$1")" '+%s' 2>/dev/null)" || return 1
+    echo $(( $(/bin/date +%s) - then ))
+}
+
+# true when the newest snapshot is between 0 and $1 seconds old
+fresh_enough() {
+    local name age
+    name="$(newest)" || return 1
+    age="$(age_of "$name")" || return 1
+    [ "$age" -ge 0 ] && [ "$age" -le "$1" ]
+}
+
+# make sure a snapshot at most $1 seconds old exists. the check after the
+# attempt reads the real list again, so a failed tmutil can not pass
+ensure() {
+    local max="$1" before after
+    # 0 means: always make a new one
+    [ "$max" -gt 0 ] && fresh_enough "$max" && return 0
+    before="$(newest)"
+    "$TMUTIL" localsnapshot >/dev/null 2>&1
+    after="$(newest)"
+    if [ "$max" -eq 0 ] && [ "$after" = "$before" ]; then
+        # names have one-second steps; a second snapshot in the same second needs a new name
+        /bin/sleep 1
+        "$TMUTIL" localsnapshot >/dev/null 2>&1
+        after="$(newest)"
+    fi
+    if [ -n "$after" ] && [ "$after" != "$before" ]; then
+        log "created $after"
+        return 0
+    fi
+    [ "$max" -gt 0 ] && fresh_enough "$max" && return 0
+    log "FAILED to create a snapshot (newest: ${after:-none})"
+    return 1
+}
+
+# remove snapshots older than 24 hours. the newest one always stays
+prune() {
+    local keep name age
+    keep="$(newest)" || return 0
+    while IFS= read -r name; do
+        [ "$name" = "$keep" ] && continue
+        age="$(age_of "$name")" || continue
+        if [ "$age" -gt "$KEEP_SECONDS" ]; then
+            "$TMUTIL" deletelocalsnapshots "$(stamp_of "$name")" >/dev/null 2>&1 && log "expired $name"
+        fi
+    done < <(snapshots)
+}
+
+# absolute path -> the same path inside the data volume
+data_path() {
+    local path="$1" dir base
+    dir="$(/usr/bin/dirname "$path")"
+    base="$(/usr/bin/basename "$path")"
+    # resolve links in the parent folder (for example /tmp) when it still exists
+    [ -d "$dir" ] && dir="$(cd "$dir" && pwd -P)"
+    path="${dir%/}/$base"
+    printf '%s\n' "${path#"$DATA_VOLUME"}"
+}
+
+mount_snapshot() {
+    local name="$1" point="$MOUNT_ROOT/$1"
+    /bin/mkdir -p "$point" || return 1
+    # mount(8) prints the real path, without links such as /var -> /private/var
+    point="$(cd "$point" && pwd -P)"
+    if ! /sbin/mount | /usr/bin/grep -q -F " on $point "; then
+        /sbin/mount_apfs -o ro,nobrowse -s "$name" "$DATA_VOLUME" "$point" >/dev/null 2>&1 || return 1
+    fi
+    printf '%s\n' "$point"
+}
+
+unmount_snapshot() {
+    /sbin/umount "$MOUNT_ROOT/$1" >/dev/null 2>&1
+    /bin/rmdir "$MOUNT_ROOT/$1" >/dev/null 2>&1
+}
+
+need_absolute() {
+    case "$1" in
+        /*) ;;
+        *) echo "undo-point: give an absolute path" >&2; exit 2 ;;
+    esac
+}
+
+versions() {
+    need_absolute "$1"
+    local inside name point
+    inside="$(data_path "$1")"
+    while IFS= read -r name; do
+        if ! point="$(mount_snapshot "$name")"; then
+            printf '%s  could not mount\n' "$name"
+            continue
+        fi
+        if [ -e "$point$inside" ] || [ -L "$point$inside" ]; then
+            printf '%s  %s  changed %s\n' "$name" \
+                "$(/usr/bin/du -sh "$point$inside" 2>/dev/null | /usr/bin/cut -f1)" \
+                "$(/usr/bin/stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$point$inside")"
+        else
+            printf '%s  not there\n' "$name"
+        fi
+        unmount_snapshot "$name"
+    done < <(snapshots)
+}
+
+restore() {
+    need_absolute "$1"
+    local path="${1%/}" want="${2:-}" inside name point target found=""
+    inside="$(data_path "$path")"
+    # newest first
+    while IFS= read -r name; do
+        [ -n "$want" ] && [ "$name" != "$want" ] && continue
+        point="$(mount_snapshot "$name")" || continue
+        if [ -e "$point$inside" ] || [ -L "$point$inside" ]; then
+            found="$name"
+            break
+        fi
+        unmount_snapshot "$name"
+    done < <(snapshots | /usr/bin/sort -r)
+    if [ -z "$found" ]; then
+        echo "undo-point: no snapshot has $path" >&2
+        return 1
+    fi
+    target="$path.restored-$(stamp_of "$found")"
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        unmount_snapshot "$found"
+        echo "undo-point: $target exists already. nothing copied" >&2
+        return 1
+    fi
+    if /usr/bin/ditto "$point$inside" "$target"; then
+        unmount_snapshot "$found"
+        log "restored $path from $found to $target"
+        printf 'restored from %s\n%s\n' "$found" "$target"
+    else
+        unmount_snapshot "$found"
+        echo "undo-point: copy from $found failed" >&2
+        return 1
+    fi
+}
+
+# commands that can remove or replace files. a miss here is not a hole: every
+# command still needs a snapshot at most RECENT_SECONDS old
+looks_destructive() {
+    printf '%s' "$1" | /usr/bin/grep -q -E \
+        '(^|[^[:alnum:]_.-])(rm|rmdir|mv|unlink|trash|rsync|ditto|dd|shred|truncate|srm|rename|cp|install|tar|unzip|diskutil|hdiutil)([^[:alnum:]_-]|$)|-delete|git[[:space:]]+(clean|reset|checkout|restore|stash)|os\.(remove|rename|replace|unlink|rmdir)|shutil\.(move|rmtree|copy)|fs\.(rename|rm|unlink)|safe-move'
+}
+
+deletes_snapshots() {
+    printf '%s' "$1" | /usr/bin/grep -q -E 'deletelocalsnapshots|thinlocalsnapshots|deleteSnapshot'
+}
+
+# pre-tool hook for claude code, codex and gemini cli. all three block a tool
+# call on exit code 2 and show stderr to the agent. on a pass, print {}
+hook() {
+    local input command
+    input="$(/bin/cat)"
+    command="$(printf '%s' "$input" | "$JQ" -r '
+        (.tool_input // {}) as $in
+        | (if ($in | type) == "object" then ($in.command // $in.cmd // "") else "" end)
+        | if type == "array" then join(" ") else tostring end' 2>/dev/null)"
+
+    if deletes_snapshots "$command"; then
+        log "denied snapshot delete: $command"
+        echo "undo-point: this command deletes local snapshots. They are the undo points for file loss on this Mac. Do not run it. Tell the user; only the user deletes snapshots, in their own terminal." >&2
+        exit 2
+    fi
+
+    local max="$RECENT_SECONDS" destructive=""
+    if [ -n "$command" ] && looks_destructive "$command"; then
+        destructive=1
+        max="$FRESH_SECONDS"
+    fi
+
+    if ensure "$max"; then
+        echo '{}'
+        exit 0
+    fi
+
+    if [ -n "$destructive" ]; then
+        log "denied (no undo point): $command"
+        echo "undo-point: no APFS snapshot could be made, so this command has no undo point. It can remove or replace files, so it is blocked. Do not work around this. Tell the user. Diagnose with: tmutil localsnapshot" >&2
+        exit 2
+    fi
+    echo '{"systemMessage":"undo-point: no recent APFS snapshot could be made. Commands that remove or replace files are blocked until this is fixed. Check: tmutil localsnapshot"}'
+    exit 0
+}
+
+case "${1:-}" in
+    ensure)
+        ensure "${2:-$RECENT_SECONDS}" || { echo "undo-point: could not make a snapshot" >&2; exit 1; }
+        newest
+        ;;
+    list) snapshots ;;
+    versions) [ $# -ge 2 ] || { echo "usage: undo-point versions <path>" >&2; exit 2; }; versions "$2" ;;
+    restore) [ $# -ge 2 ] || { echo "usage: undo-point restore <path> [snapshot]" >&2; exit 2; }; restore "$2" "${3:-}" ;;
+    tick) ensure 0; status=$?; prune; exit $status ;;
+    hook) hook ;;
+    *)
+        /usr/bin/sed -n '2,16p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
+        exit 2
+        ;;
+esac

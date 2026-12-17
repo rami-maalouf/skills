@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.rami.undo-point</string>
+
+  <!-- every 15 minutes: make an apfs snapshot, remove snapshots older than 24 hours -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/rami/Documents/life-os/ai-agents-config/safeguards/undo-point</string>
+    <string>tick</string>
+  </array>
+
+  <key>StartInterval</key>
+  <integer>900</integer>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+
+  <key>StandardOutPath</key>
+  <string>/Users/rami/Library/Logs/undo-point.launchd.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/rami/Library/Logs/undo-point.launchd.log</string>
+</dict>
+</plist>

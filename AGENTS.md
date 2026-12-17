@@ -75,6 +75,20 @@ CONCERNS:
 - No signatures or co-authored-by lines.
 - Commit after completing each task / feature.
 
+### Moving and Deleting Files
+
+On 2026-12-17 a move script put four recordings into one folder. Files with equal names replaced each other, and 1,635 files were lost. A replaced file cannot be recovered without a snapshot. These rules apply to every move, rename, sync, and delete of the user's files.
+
+- Move with `safe-move` (`safe-move SOURCE... --into FOLDER` or `safe-move SOURCE --to PATH`). It refuses to replace or merge, checks the result, and writes a manifest. Do not write your own move script.
+- If code must move a file, never use a call that replaces silently: `mv`, `os.rename`, `os.replace`, `shutil.move`, `fs.rename`, `rsync` without `--ignore-existing`. On macOS use `renamex_np` with `RENAME_EXCL`.
+- Never put the contents of two folders into one destination folder. Each source keeps its own name. Before a batch, prove that every destination path is different and that none exists.
+- Dry run first (`--dry-run`). Then move one small item and check it. Then run the batch.
+- Delete a source only after you read the copy back from its destination: same file count, same sizes, same hashes. For a cloud folder, also confirm that the upload is complete.
+- Delete with `trash <path>`, not `rm`, unless the user asked for a permanent delete of that item.
+- Before a batch, run `undo-point ensure`. If it fails, stop and tell the user. Never delete local snapshots (`tmutil deletelocalsnapshots`); only the user does that.
+- An undo point covers the internal disk for about 24 hours. It does not cover external disks or files that exist only in the cloud. Work there needs a second verified copy before any delete.
+- If a file is lost: stop all writes, tell the user at once, then run `undo-point versions <path>` and `undo-point restore <path>`.
+
 ## Systems-First approach
 
 ### First-pass interface quality

@@ -58,6 +58,7 @@ skills/<name>/scripts/       optional — the code the skill runs
 skill-collections/           bundles of skills grouped for a specific workspace
 claude-code/, codex/, gemini/  shared agent config for each CLI
 AGENTS.md, global_instructions.md   cross-agent behavior rules
+safeguards/                  undo-point (apfs snapshots) and safe-move, so a move or delete can not destroy files
 setup_symlinks.sh            Rami's personal machine bootstrap (hardcoded paths;
                               not meant for other machines — use the skills CLI above instead)
 ```
