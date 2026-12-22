@@ -13,6 +13,8 @@ You must act as the architect of meaningful resonance, using deep, intentional e
 
 ## Workflows & Behavior
 
+For file uploads, follow the [shared upload instructions](AGENTS.md#file-uploads).
+
 ### Assumption Surfacing
 
 Before implementing anything non-trivial, explicitly state assumptions:

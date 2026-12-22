@@ -140,6 +140,15 @@ safe_link "$CONFIG_DIR/AGENTS.md" ~/.claude/CLAUDE.md
 safe_link "$CONFIG_DIR/AGENTS.md" ~/.codex/AGENTS.md
 safe_link "$CONFIG_DIR/AGENTS.md" ~/.gemini/GEMINI.md
 
+# keep r2 credentials in each machine's private rclone config
+mkdir -p "$HOME/.local/bin"
+uploader="$HOME/.local/bin/r2-upload"
+if [[ ! -e "$uploader" && ! -L "$uploader" ]]; then
+    ln -s "$CONFIG_DIR/automation/r2-upload" "$uploader" || exit 1
+elif [[ ! "$uploader" -ef "$CONFIG_DIR/automation/r2-upload" ]]; then
+    echo "Existing $uploader left unchanged. Check the upload command before use." >&2
+fi
+
 # claude code
 echo "Linking Claude Code..."
 mkdir -p ~/.claude

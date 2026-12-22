@@ -75,6 +75,14 @@ CONCERNS:
 - No signatures or co-authored-by lines.
 - Commit after completing each task / feature.
 
+### File uploads
+
+For a general request to upload a file, use Cloudflare R2 from the current Mac, Mac Mini, or Oracle host. Follow an explicitly named destination instead, such as a specific app, social post, or Drive folder.
+
+- Run `~/.local/bin/r2-upload "/path/to/file"` and return the verified link. Anyone with the link can download for 24 hours without signing in. The file stays in `media:` after the link expires. To renew access, use `rclone link "media:<key>" --expire 24h` or rerun the original command.
+- For an explicitly public or permanent link, add `--public`. This uses `public:` at `https://files.ramimaalouf.com/`. For private storage without sharing, add `--private` and return only the storage path.
+- Preserve the source. If verification fails, report the failure. Never overwrite another file, switch to public access as a fallback, or put credentials or signed links in shared instructions or git.
+
 ## Systems-First approach
 
 ### First-pass interface quality

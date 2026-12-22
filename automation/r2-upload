@@ -1,0 +1,81 @@
+#!/usr/bin/env -S uv run --no-config --no-project --offline --script
+"""Upload one file to R2 and verify the exact bytes before returning its location."""
+
+import argparse
+import hashlib
+import mimetypes
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+
+def rclone(*args):
+    local = Path.home() / ".local/bin/rclone"
+    binary = local if local.is_file() else "rclone"
+    return subprocess.check_output([binary, *args], text=True).strip()
+
+
+def checksum(stream):
+    return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--public", action="store_true", help="return a permanent public URL"
+    )
+    mode.add_argument(
+        "--private", action="store_true", help="store only, without a share link"
+    )
+    parser.add_argument(
+        "file",
+        type=Path,
+        help="default: anyone with the link can download for 24 hours",
+    )
+    args = parser.parse_args()
+    source = args.file.expanduser().absolute()
+    if not source.is_file():
+        parser.error("choose a single regular file")
+
+    name = re.sub(r"[^\w. -]+", "-", source.name).strip(" .")
+    if not name:
+        parser.error("choose a filename containing letters or numbers")
+    kind = (mimetypes.guess_type(name)[0] or "").split("/")[0]
+    folder = {"audio": "audio", "image": "images", "video": "videos"}.get(kind, "files")
+    with source.open("rb") as stream:
+        digest = checksum(stream)
+
+    # keep temporary shares with the same filename distinct across devices
+    key = f"{folder}/{name}" if args.public else f"{folder}/{digest[:16]}/{name}"
+    target = ("public:" if args.public else "media:") + key
+    rclone("copyto", "--immutable", "--ignore-existing", str(source), target)
+
+    if args.private:
+        actual = rclone("hashsum", "sha256", "--download", target).split()[0]
+        location = target
+    else:
+        location = (
+            "https://files.ramimaalouf.com/" + quote(key)
+            if args.public
+            else rclone("link", target, "--expire", "24h")
+        )
+        request = Request(location, headers={"User-Agent": "r2-upload/1.0"})
+        with urlopen(request, timeout=60) as response:
+            actual = checksum(response)
+
+    if digest != actual:
+        sys.exit(
+            f"Content mismatch at {target}. Check for an existing filename or a changed source."
+        )
+    print(location)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Could not upload or verify the file ({type(error).__name__}).")
