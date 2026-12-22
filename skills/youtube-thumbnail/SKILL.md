@@ -38,6 +38,17 @@ for the best 2-3 titles, write the thumbnail text that completes each one:
 - the title says what; the thumbnail shows the feeling, the stakes or the proof
 - pick a pairing pattern from `references/rules.md` and name it
 
+## 3b. visual research (when stuck or entering a new format)
+
+when two rounds miss or you are packaging a format you have not run before, split reference thumbnails into two separate pools instead of browsing one generic search:
+
+1. **unique-angle pool:** videos anywhere on youtube that carry what is new in this video (the twist, constraint, or mechanism).
+2. **familiar-problem pool:** videos on the problem or outcome the audience already cares about.
+
+view both pools on a numbered contact sheet before drafting concepts. drop plain talking-head, podcast, or stock frames, and name the exact visual mechanic you see (prop, gesture, framing, where the eye lands) - never generic notes like "high contrast" or "show emotion". build each concept by pairing one concrete pattern from each pool.
+
+also check candidate title words and visual tropes against underperforming videos in the same space, not just winners. if a phrase or visual trick appears just as often in flops, treat it as worn out rather than a win signal.
+
 ## 4. design 3-4 concepts
 
 each concept differs from the others in one big way: the emotion, the focal subject, the text, or the layout. small tweaks do not count as different. for each concept write:
