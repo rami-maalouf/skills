@@ -74,6 +74,7 @@ CONCERNS:
 - Provide a one-liner describing what was implemented.
 - No signatures or co-authored-by lines.
 - Commit after completing each task / feature.
+- Push incrementally: after each commit or finished step, push the current branch to its existing remote on my account. Check outgoing commits for secrets before pushing to a public repo. Never force push. Ask before pushing to a repo I don't own, or when a push would deploy or publish a live site.
 
 ### File uploads
 
