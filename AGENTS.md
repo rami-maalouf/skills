@@ -125,6 +125,12 @@ Don't fill architectural gaps with generic patterns - go back and forth until th
 
 - When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
 
+### iOS Simulators
+
+- Always run iOS builds, tests, and QA against the existing `iPhone 17` simulator (currently `2AF151D7-C69B-4012-9EE9-81AF19709493`, iOS 27.2).
+- Never create new simulators with `xcrun simctl create` for one-off QA, verification, or branch checks; reuse `iPhone 17` instead (uninstall and reinstall the app when you need a clean app state, and avoid `simctl erase` since it wipes cached iOS MobileAssets).
+- Only if a task strictly requires a separate simulator in parallel, clone a shut-down `iPhone 17` via `xcrun simctl clone` (APFS copy-on-write) and delete the clone with `xcrun simctl delete` as soon as the task finishes.
+
 ### Bash Execution Limits
 
 - Avoid commands that cause output buffering issues.
