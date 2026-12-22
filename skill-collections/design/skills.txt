@@ -2,3 +2,4 @@
 face-variations
 youtube-thumbnail
 rami-voice
+marketing-video

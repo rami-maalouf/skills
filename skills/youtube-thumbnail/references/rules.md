@@ -18,6 +18,8 @@ each rule has its source. the data studies show correlation, not cause: they tel
 - **use the creator's own words.** no ai-slop patterns: no "what nobody tells you", no "here's why", no "game-changer", no colon reveals ("X: the truth about Y"), no "ultimate guide" unless it is one. (rami's long-to-short headline rules)
 - **5 lanes to draft in:** search-clear, browse-curious, result ("I did X, here is Y"), contrarian, simple. (thecraighewitt title-craft; expo playbook)
 - **stakes beat effort.** "I survived" beats "I spent". more extreme is better, if it is true. (mrbeast production document)
+- **the noun carries the stakes.** "fix a bug in your app" was "not very punchy"; "ship to production" names the place a developer fears. end on the strongest word. (rami, 2026-11-26, ship a fix from chat)
+- **a title has one theme: the thing it promises.** titles for a test differ in theme (trust, no desk, time back), not in wording. (rami, 2026-11-26, ship a fix from chat)
 
 ## thumbnail text
 
@@ -29,6 +31,10 @@ each rule has its source. the data studies show correlation, not cause: they tel
   - thumbnail gives the number or stakes, title gives the context
   - thumbnail is a reaction, title is the event
   - thumbnail is a label for the outcome, title is the search query
+  - title makes the bold act, thumbnail answers the doubt it creates ("Shipping to production from my phone" / "Every change verified") (rami, 2026-11-26, ship a fix from chat)
+  - title asks, thumbnail gives the creator's own answer or reward ("Can you confidently ship to production from your phone?" / "I can finally touch grass") (rami, 2026-11-26, ship a fix from chat)
+- **the text says what the picture cannot.** a label for something the photo already shows (the place, the device) adds nothing. (rami, 2026-11-26, ship a fix from chat)
+- **plain words.** 3 to 5 common words that a non-expert reads at once beat an in-joke or a process list. (rami, 2026-11-26, ship a fix from chat)
 
 ## thumbnail image
 
@@ -39,6 +45,7 @@ each rule has its source. the data studies show correlation, not cause: they tel
 - **a face, when used, is big:** about 30-60% of the frame, eyes clearly visible. (thumbnailtest guide, no data)
 - **keep the bottom-right corner free:** youtube covers it with the video length. (higgsfield-youtube-thumbnail; render.py shows the badge)
 - **code, logos and ui are credibility in the background, not the focal point.** (expo playbook)
+- **a real photo of the creator doing the thing, where it happens, can carry the hook alone.** try it before a studio layout. (rami, 2026-11-26, ship a fix from chat; house-style lessons)
 - **one visual system per series:** the same accent color, type and logo placement. (expo playbook)
 - **never let the image model draw text or logos.** text goes on in the layout; logos are real files. check every downloaded logo with `file`, because a failed download can be an html page. (higgsfield-youtube-thumbnail; tyler germain's thumbnail skill)
 

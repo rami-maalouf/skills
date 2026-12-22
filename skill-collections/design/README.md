@@ -16,5 +16,7 @@ Included skills:
 - `youtube-thumbnail`: the promise, the title, the thumbnail that completes it,
   and a check at the sizes YouTube shows
 - `rami-voice`: titles and copy in Rami's own words
+- `marketing-video`: a launch or product video in Remotion, built from real
+  references, with motion-only animation and a synthesized soundtrack
 
 Do not put working files inside the hidden agent skill directories.

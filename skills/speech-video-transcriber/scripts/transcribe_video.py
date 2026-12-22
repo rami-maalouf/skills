@@ -8,7 +8,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-MAX_UPLOAD_BYTES = 24 * 1024 * 1024
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 DEFAULT_MODEL = "gpt-4o-transcribe"
 DEFAULT_LOCAL_MODEL = "small"
 FALLBACK_CHUNK_SECONDS = 20 * 60
@@ -165,17 +165,19 @@ def chunk_seconds_from_size(audio_size_bytes: int, duration_seconds: float | Non
 
     safe_target_bytes = int(MAX_UPLOAD_BYTES * 0.85)
     estimated_chunk_seconds = int(safe_target_bytes / bytes_per_second)
-    return max(5 * 60, estimated_chunk_seconds)
+    return min(FALLBACK_CHUNK_SECONDS, max(5 * 60, estimated_chunk_seconds))
 
 
 def extract_audio_chunks(media_path: Path, temp_dir: Path) -> list[Path]:
     single_audio_path = temp_dir / "audio.mp3"
     extract_audio(media_path, single_audio_path)
+    duration_seconds = get_media_duration_seconds(media_path)
 
-    if single_audio_path.stat().st_size <= MAX_UPLOAD_BYTES:
+    if single_audio_path.stat().st_size <= MAX_UPLOAD_BYTES and (
+        duration_seconds is None or duration_seconds <= FALLBACK_CHUNK_SECONDS
+    ):
         return [single_audio_path]
 
-    duration_seconds = get_media_duration_seconds(media_path)
     chunk_seconds = chunk_seconds_from_size(
         audio_size_bytes=single_audio_path.stat().st_size,
         duration_seconds=duration_seconds,
