@@ -368,28 +368,32 @@ def fetch_intent(day: date, folder: Path) -> str:
     backend = intent_backend_dir()
     if not backend.exists():
         return f"intent ratings: backend not found at {backend}, using {len(saved['hours'])} saved hours"
+    start, end = report_window(day, folder.parent.parent)
+    # whole utc days: the arguments stay the same all day, so convex answers the focus
+    # display's repeated calls from its cache until a rating changes.
+    day_ms = 86_400_000
+    window = {"fromMs": start * 1000 // day_ms * day_ms, "beforeMs": -(-end * 1000 // day_ms) * day_ms}
     try:
         run = subprocess.run(
-            ["bunx", "convex", "run", "intent:getDeviceIntentionalityState", json.dumps({"windowDays": 3})],
+            ["bunx", "convex", "run", "intentionalityDays:listEntries", json.dumps(window)],
             cwd=backend,
             check=True,
             capture_output=True,
             text=True,
             timeout=120,
         )
-        snapshot = json.loads(run.stdout)
+        entries = json.loads(run.stdout)
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as err:
         return f"intent ratings: could not fetch ({err.__class__.__name__}), using {len(saved['hours'])} saved hours"
 
-    start, end = report_window(day, folder.parent.parent)
-    latest: dict[str, tuple[int, float]] = {}
-    for entry in snapshot.get("recentEntries") or []:
-        hour_ts = int(entry["hourStartMs"] // 1000)
-        if start <= hour_ts < end and entry.get("score") is not None:
+    latest: dict[str, tuple[int, float, str | None]] = {}
+    for entry in entries:
+        hour_ts = int(entry["startMs"] // 1000)
+        if start <= hour_ts < end:
             key = str(hour_ts)
-            stamp = entry.get("updatedAt") or 0
+            stamp = entry["updatedAt"]
             if key not in latest or stamp >= latest[key][0]:
-                latest[key] = (stamp, entry["score"], entry.get("taskCategory"))
+                latest[key] = (stamp, entry["score"], entry.get("category"))
     saved["hours"].update({key: score for key, (_, score, _) in latest.items()})
     saved.setdefault("categories", {}).update({key: cat for key, (_, _, cat) in latest.items() if cat})
     folder.mkdir(parents=True, exist_ok=True)
