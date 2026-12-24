@@ -85,7 +85,7 @@ $S report --open               # same --day as step 1
 
 if it prints `problem:` or `segments have no label`, fix or add the labels it names and run it again. a run with no problems:
 
-- fetches rami's hourly ratings from the intent app (0 to 10) and saves them as `intent.json`. intent keeps them for about 3 days, so a saved file is the only copy of older days. `--no-intent` skips the fetch and uses the saved file
+- fetches rami's hourly ratings from the intent app (0 to 10) and saves them as `intent.json`. intent keeps every rating, so a report of an older day gets its ratings too. `--no-intent` skips the fetch and uses the saved file
 - prints the report and saves `report.md`, `summary.json` and `day.html` in `data/days/<day>/`
 - with a `calendar.json`, adds the plan and meetings above the timeline, and focus during and after each meeting
 - lists every stretch of distraction of 10 minutes or more under "were these breaks?"
