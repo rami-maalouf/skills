@@ -177,7 +177,7 @@ mkdir -p ~/.gemini/antigravity
 # ~/.claude/skills that goes through ~/.agents/skills to a symlink there
 echo "Linking global skills..."
 mkdir -p ~/.agents/skills ~/.claude/skills ~/.codex/skills
-for skill_name in mac-health mac-spotlight mac-reboot-check t3-fork co-ceo metacognitive-architect thought-partner read-aloud morning-brief project-wrap-up time-today elevenreader firecrawl-scrape firecrawl-docs; do
+for skill_name in mac-health mac-spotlight mac-reboot-check t3-fork co-ceo metacognitive-architect thought-partner read-aloud morning-brief project-wrap-up time-today elevenreader firecrawl-scrape firecrawl-docs rami-speak; do
     safe_link "$CONFIG_DIR/skills/$skill_name" ~/.agents/skills/"$skill_name"
     safe_link "$CONFIG_DIR/skills/$skill_name" ~/.claude/skills/"$skill_name"
     safe_link ~/.agents/skills/"$skill_name" ~/.codex/skills/"$skill_name"

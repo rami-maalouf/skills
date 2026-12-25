@@ -21,14 +21,14 @@ Two separate jobs: `rami-voice` decides what Rami would say, and this skill turn
 ### 1. Find his real words
 
 - **Letterly (best source for how he talks):** `search_notes` with one or two key words, then `get_note` on the best matches. Read the note's transcription. Do not use the Magic rewrite: it smooths out his phrasing. Letterly allows about 5 calls a minute.
-- **The vault:** use the `obsidian-search` skill. `My Outputs/Transcriptions/` holds Magic rewrites, so use it for ideas and stories, not for exact phrasing.
+- **The vault:** use the `obsidian-search` skill (`~/Documents/life-os/ai-agents-config/skills/obsidian-search/SKILL.md`). `My Outputs/Transcriptions/` holds Magic rewrites, so use it for ideas and stories, not for exact phrasing.
 - Some notes are recorded conversations. Take only the words that are clearly his.
 
 Keep the note title next to every line you take, so you can show him where it came from.
 
 ### 2. Write the script
 
-- Load `rami-voice` and follow its rules. Reuse his own sentences where you can, and cut before you rewrite.
+- Load `rami-voice` (`~/Documents/life-os/ai-agents-config/skills/rami-voice/SKILL.md`) and follow its rules. Reuse his own sentences where you can, and cut before you rewrite.
 - Never invent a memory, number, result or opinion for him. Leave a gap and ask.
 - About 155 words make one minute.
 - Write for the ear:
@@ -104,7 +104,7 @@ result = registry.get("tts_selector").execute({
 
 | Message or sign | Fix |
 |---|---|
-| `reference.wav` or `reference.txt` not found | The private sample is missing on this Mac. Copy `~/.config/rami-speak/` from his main Mac by hand |
+| `reference.wav` or `reference.txt` not found | The private sample is missing on this machine. The MacBook and the Mac mini both have it. Copy it from the other one over ssh (`scp -r -p`), never through git or an upload |
 | A number is heard differently | Write it as words |
 | "Chalant" is heard differently | Run again with `--tries 10`, or put it in a longer sentence |
 | A very short last line keeps failing | Join it to the sentence before it |
