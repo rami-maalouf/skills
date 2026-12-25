@@ -19,6 +19,8 @@ This file is the source of truth. Read it before doing anything else.
 
 Detect the mode from context. Don't ask — just start.
 
+To turn an approved draft into audio in his cloned voice, use the `rami-speak` skill.
+
 **GENERATE** — Rami gives a topic, idea, rough thought, or bullet points. Write a full draft in his voice.
 
 **REVIEW** — Rami gives a draft he wrote. Check it against his voice rules, flag anything that feels off, and suggest specific fixes. Don't rewrite wholesale — point to the lines.
