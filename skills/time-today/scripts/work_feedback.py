@@ -12,7 +12,11 @@ GENERIC = UNRESOLVED | NONWORK | {
     "work", "personal work", "personal life", "research", "planning", "email",
     "coding", "shopping", "messages", "content", "t3 code", "google chrome", "github",
 }
-TITLE = re.compile(r'["“]([^"”\n]{10,110})["”]\s+(?:thread|project|repository|pull request)\b', re.I)
+# dayflow writes a title in double or single quotes. an apostrophe inside a single-quoted one has a letter after it.
+QUOTED = re.compile(r"""["“]([^"”\n]{10,110})["”]|(?<!\w)['‘]((?:[^'’\n]|['’](?=\w)){10,110})['’](?!\w)""")
+NAMED = r"(?:thread|project|repository|pull request|conversation)"
+BEFORE = re.compile(rf"\b{NAMED}[\s:(]*$", re.I)
+AFTER = re.compile(rf"\s+{NAMED}\b", re.I)
 REPO = re.compile(r'\bgithub\.com/([\w.-]+/[\w.-]+)', re.I)
 
 
@@ -24,9 +28,23 @@ def cue_in(cue, text):
     return re.search(r"(?<!\w)" + re.escape(cue) + r"(?!\w)", normalized(text)) is not None
 
 
+def quoted(text):
+    """each quoted title of three words or more, with its place in the text."""
+    for match in QUOTED.finditer(text):
+        title = normalized(match[1] or match[2]).strip(" ,.:;")
+        if len(title.split()) >= 3:
+            yield title, match
+
+
+def titles(text):
+    return {title for title, _ in quoted(text)}
+
+
 def identifiers(text):
-    titles = {normalized(t) for t in TITLE.findall(text) if len(t.split()) >= 3}
-    return titles | {normalized(r.rstrip(".")) for r in REPO.findall(text)}
+    """titles the text calls a thread, project, repository, pull request or conversation, and github repositories."""
+    named = {title for title, match in quoted(text)
+             if AFTER.match(text, match.end()) or BEFORE.search(text[:match.start()])}
+    return named | {normalized(r.rstrip(".")) for r in REPO.findall(text)}
 
 
 def known(value):
