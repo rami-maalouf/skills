@@ -38,6 +38,8 @@ read this before every package. it holds what rami's past thumbnails look like a
 
 when rami rejects a title or thumbnail, find the rule it broke, and add it here as one line: the rule, then the date and the video in brackets. check every new package against this list before you show it.
 
+- lead with the job a viewer wants to do. a device count describes a demo setup. show what becomes possible, such as testing several user roles on your own, and let the footage show the scale (2026-12-17, expo simulators)
+- for a developer tool showcase, make the tool's capability visible at a glance. swap the sample app in your head. if the thumbnail stops working, the demo has taken over. for simulators, show one agent controlling several devices or two people sharing a session (2026-12-17, expo simulators)
 - match the face to the words. a stakes or alarm line ("we've been brainwashed") needs an action face (eyebrows up, mouth open), not a smile; keep the smile for a warm line ("this hits hard"). take the person's real frame from the moment they say the line (2026-10-23, hank green reaction)
 - a short take goes on one line in one color, not stacked in two colors. to keep one line big, use a tall condensed font (anton) instead of shrinking a wide one, and size it to the free width (2026-10-23, hank green reaction)
 - keep a photo background only lightly blurred (about 3 px at 1280 wide). rami asked twice for less blur than 16 px (2026-10-23, hank green reaction)

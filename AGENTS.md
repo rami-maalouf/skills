@@ -74,6 +74,15 @@ CONCERNS:
 - Provide a one-liner describing what was implemented.
 - No signatures or co-authored-by lines.
 - Commit after completing each task / feature.
+- Push incrementally: after each commit or finished step, push the current branch to its existing remote on my account. Check outgoing commits for secrets before pushing to a public repo. Never force push. Ask before pushing to a repo I don't own, or when a push would deploy or publish a live site.
+
+### File uploads
+
+For a general request to upload a file, use Cloudflare R2 from the current Mac, Mac Mini, or Oracle host. Follow an explicitly named destination instead, such as a specific app, social post, or Drive folder.
+
+- Run `~/.local/bin/r2-upload "/path/to/file"` and return the verified link. Anyone with the link can download for 24 hours without signing in. The file stays in `media:` after the link expires. To renew access, use `rclone link "media:<key>" --expire 24h` or rerun the original command.
+- For an explicitly public or permanent link, add `--public`. This uses `public:` at `https://files.ramimaalouf.com/`. For private storage without sharing, add `--private` and return only the storage path.
+- Preserve the source. If verification fails, report the failure. Never overwrite another file, switch to public access as a fallback, or put credentials or signed links in shared instructions or git.
 
 ### File uploads
 
@@ -134,6 +143,16 @@ Don't fill architectural gaps with generic patterns - go back and forth until th
 
 - **ALWAYS use `uv`** for everything: `uv run`, `uv pip`, `uv venv`.
 - Use `hf` cli instead of `huggingface-cli` (deprecated).
+
+### Cloudflare
+
+- When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
+
+### iOS Simulators
+
+- Always run iOS builds, tests, and QA against the existing `iPhone 17` simulator (currently `2AF151D7-C69B-4012-9EE9-81AF19709493`, iOS 27.2).
+- Never create new simulators with `xcrun simctl create` for one-off QA, verification, or branch checks; reuse `iPhone 17` instead (uninstall and reinstall the app when you need a clean app state, and avoid `simctl erase` since it wipes cached iOS MobileAssets).
+- Only if a task strictly requires a separate simulator in parallel, clone a shut-down `iPhone 17` via `xcrun simctl clone` (APFS copy-on-write) and delete the clone with `xcrun simctl delete` as soon as the task finishes.
 
 ### Bash Execution Limits
 

@@ -1,83 +1,28 @@
 ---
 name: content-pipeline
-description: Full content pipeline orchestrator - runs content-research → content-hooks → content-writer for one transcript, a list of files, or all unprocessed transcripts. Use when asked to "run the content pipeline", "process my transcripts", or "turn my notes into content".
+description: Turn selected transcripts into researched drafts, or resume unprocessed recordings in life-os. For “what can I film now?” find a finished take first.
 ---
 
-# content-pipeline
+# Pick up the piece
 
-orchestrates the full 3-step content pipeline. accepts a single file, a list, a directory, or auto-detects unprocessed transcripts.
+Find what Rami already has. A piece can draw on several recordings and have its own title. For a request to film or find a draft, use `content/CLAUDE.md` from life-os and return the usable passage. Run the writing steps for a new piece or a requested revision.
 
-## transcript source
+## Find the work
 
-`/Users/rami/Library/Mobile Documents/iCloud~md~obsidian/Documents/Obsidian/My Outputs/Transcriptions/`
+Resolve paths from the life-os root. Use the named file, list or directory. For unprocessed recordings, start with `Obsidian/My Outputs/Transcriptions/`. Report a missing source before writing.
 
-## output root
+1. Look for `notes-processing/<source name without extension>/`. Also [search existing drafts](../obsidian-search/SKILL.md) by filename, encoded link, title and distinctive words. Check the actual passage and source references. A passing mention is weak evidence.
+2. Reuse the matching folder. For an unprocessed batch, skip sources already used in a finished `content.md`, including secondary sources. Report a partial or uncertain match separately. A new angle on the same recording is a separate choice.
+3. For new work use `notes-processing/<source name without extension>/`. Preserve existing drafts and completed steps. A missing companion file in a finished piece is no reason to regenerate it.
 
-`/Users/rami/Documents/life-os/notes-processing/`
+## Read the original
 
-each transcript gets its own folder:
-```
-notes-processing/{filename}/
-  research.md   ← step 1
-  hooks.md      ← step 2
-  content.md    ← step 3
-```
+Read the whole note. Use its date, identifiers and related links to find context. For the copy, omit metadata and the generated related-notes list. Read wiki links as their visible text. Follow the requested angle or the strongest one or two themes. Keep private details out of searches.
 
-## invocation modes
+## Full pipeline
 
-**single file:**
-> "run content pipeline on my-note.md"
+1. [Check the claims](../content-research/SKILL.md) in `research.md`.
+2. [Develop and rank openings](../content-hooks/SKILL.md) in `hooks.md`.
+3. [Write the piece](../content-writer/SKILL.md) in `content.md`.
 
-**specific files:**
-> "run content pipeline on file-a.md and file-b.md"
-
-**directory:**
-> "run content pipeline on all files in /path/to/folder"
-
-**unprocessed (default):**
-> "process unprocessed transcripts" / "run pipeline on new transcripts"
-scan the Transcriptions folder, find files where `notes-processing/{filename}/content.md` does not exist, process those.
-
-## preprocessing (apply before every step)
-
-all transcripts contain Obsidian syntax that must be cleaned before processing:
-- strip YAML frontmatter (everything between `---` at the top)
-- convert wiki-links: `[[Note|display]]` → `display`, `[[Note]]` → `Note`
-- remove `## Related Notes` section and everything after it
-- work with clean plain text from this point forward
-
-## content length tiers
-
-assess each transcript after cleaning and apply the appropriate depth:
-
-| tier | word count | research depth | hooks per medium |
-|------|-----------|----------------|-----------------|
-| short | < 150 words | 3-5 sources, 1-2 claims | 3 per medium |
-| medium | 150-500 words | 5-8 sources, 3-5 claims | 4 per medium |
-| long | 500+ words | 10+ sources, all claims | 5 per medium |
-
-## steps per file
-
-run in order:
-
-1. **content-research** — clean transcript, extract claims by tier, do web research, write `research.md`
-2. **content-hooks** — clean transcript, identify dominant themes, research trends, generate hooks + full tweets + ICE scores, write `hooks.md`
-3. **content-writer** — clean transcript, pick top ICE hook, write master long-form piece infused with research, write `content.md`
-
-print after each step: `[{step}] done — {filename}`
-
-## completion report
-
-after all files are processed, output a summary table:
-
-| file | tier | overall ICE | linkedin | twitter | ig/tiktok | youtube |
-|------|------|-------------|----------|---------|-----------|---------|
-
-skipped files (already processed): list with "already done".
-
-## notes
-
-- if a step's output already exists, skip it and continue from the next
-- create output folders as needed
-- if a specified file doesn't exist, say so and stop
-- for scattered multi-topic transcripts, identify the 1-2 dominant threads and focus the pipeline there
+Resume at the first unfinished step. For a batch, report progress per file and return the drafts, overall and channel scores where available, skips and unresolved sources. A draft proves neither recording nor publication.

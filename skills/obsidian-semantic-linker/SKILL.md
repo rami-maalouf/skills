@@ -1,21 +1,15 @@
 ---
 name: obsidian-semantic-linker
 version: 1.0.0
-description: Appends a Related Notes section with wiki-links to semantically similar notes in your Obsidian vault. Use when asked to link notes, find related ideas, or process semantic connections.
+description: Append a Related Notes section to requested Obsidian notes using the local Smart Connections index.
 ---
 
-# Obsidian Semantic Linker
+# Link notes
 
-This skill analyzes your notes and creates automated cross-links based on semantic similarity.
+This changes notes. For a read-only lookup use [similar notes](../obsidian-similar-notes/SKILL.md). From life-os, pass each requested vault-relative file by name.
 
-## Features
-- **Smart Linking:** Uses local embeddings to find notes with similar meaning, even if they use different keywords.
-- **Auto-Wait:** If new files are being processed, it can poll the database until they are indexed by Obsidian.
-- **Non-Destructive:** Only appends links if a "Related Notes" section doesn't already exist.
+```sh
+uv run --no-project ai-agents-config/skills/obsidian-semantic-linker/scripts/link_notes.py Obsidian "$note"
+```
 
-## Usage
-Trigger it by asking:
-"Link my new notes in the unprocessed folder" or "Process semantic links for my vault".
-
-### Parameters
-- **target_dir:** The directory to scan for files to link (defaults to `unprocessed/`).
+Without file arguments, it targets all of `unprocessed/`. It leaves existing Related Notes sections alone. The linker and search use [the same reader and ranking](../utils/smart_connections.py). A missing index entry can mean the note is new. Open Obsidian for indexing before retrying. Verify which files actually changed.

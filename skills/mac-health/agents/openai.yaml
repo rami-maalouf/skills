@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mac Health"
+  short_description: "Investigate sustained CPU usage and background sync"
+  default_prompt: "Use $mac-health to check what is keeping my Mac busy and recommend next steps."
